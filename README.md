@@ -92,9 +92,6 @@ current log in `log.txt` and previous runs in `log.1.txt` / `log.2.txt`.
 | Select + Start (hold ~1 s) | quit to the menu (saves first) |
 
 There is no touchscreen: the DS menus are all reachable with the D-pad and A/B.
-The A30 pad is mapped as L1=button 4, R1=button 5, L2=axis 2 (unused),
-R2=axis 5. If a unit reports the face buttons in the other order, set
-`A30_SWAP_AB=1` and/or `A30_SWAP_XY=1` in the launcher.
 
 Races use the one-screen HUD layout: the race fills the 4:3 screen, with the
 item box, time/lap, position and round map overlaid.
