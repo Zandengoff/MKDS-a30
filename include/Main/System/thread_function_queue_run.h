@@ -8,5 +8,5 @@ u32 TrySetCupPictureIndexAndQueueLoads(int cupPictureIndex);
 
 void RequestThreadFunctionQueueRun(void);
 
-extern s32 gCupPictureNitroOrRetroTable[1];
+extern s32 gCupPictureNitroOrRetroTable[81];
 extern s32 gCupPictureNumberTable[81];

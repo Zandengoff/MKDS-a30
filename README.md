@@ -1,112 +1,159 @@
-# Mario Kart DS Vita
+# Mario Kart DS — Miyoo A30
 
-This is a native PS Vita port of Mario Kart DS, made from the Mario Kart DS decompilation. It's not an emulator:
-the game's own code (in `game/`) runs directly on the Vita, and the parts of the DS it relies on (graphics, sound,
-timers, save chip, wireless and so on) are rebuilt in `platform/`. The 3D is drawn by the Vita's GPU.
+A native Miyoo A30 port of Mario Kart DS (Europe, game code `AMCP`), built from the
+Mario Kart DS decompilation. It is not an emulator: the game's own code (in `game/`)
+is compiled for the A30's ARMv7 CPU, and the DS hardware it relies on (graphics,
+sound, timers, save chip, wireless and so on) is rebuilt in `platform/`.
 
-> [!CAUTION]
-> This project was made with AI assistance.
+This repository is the Miyoo A30 fork. The original PS Vita port and its
+build instructions are preserved in [`README-vita.md`](README-vita.md).
 
-There's no game data in here, so you'll need your own copy of the game.
+> [!IMPORTANT]
+> **AI Disclosure — this is a heavily AI-assisted fork.**
+>
+> The A30 platform integration, build and packaging scripts, GLES2 renderer work,
+> device-specific tuning and this documentation were produced largely with AI
+> coding agents under human direction, review, and hardware testing.
+>
+> AI-generated code can be incorrect, insecure, incomplete, or incompatible with
+> your device or setup. Treat this port as experimental. The human maintainer is
+> responsible for what is published here, but no warranty of any kind is provided.
+> Review the code before relying on it.
+>
+> This fork is **not** endorsed by, affiliated with, or supported by Nintendo,
+> PupueStudios, or the upstream MKDS port maintainers. If you do not want
+> AI-generated code, use the upstream projects instead.
 
-## What you need
-- A PS Vita or PS TV with HENkaku / Ensō.
-- **CapUnlocker**, which lets the game use the Vita's fourth CPU core. The port needs it and will tell you at startup
-  if it's missing. To install it, copy `CapUnlocker.skprx` to `ur0:tai/`, add the line `ur0:tai/CapUnlocker.skprx`
-  under `*KERNEL` in `ur0:tai/config.txt`, then reboot and run HENkaku again.
-- **libshacccg.suprx** in `ur0:data/`. This is the shader compiler; you can extract it once with ShaRKBR33D.
-- Your own dump of **Mario Kart DS (Europe, AMCP)**.
+## What this is
 
-## Installing
-1. Copy your ROM to `ux0:data/mkds/rom.nds`.
-2. Install `mkds.vpk` with VitaShell and start the game.
+- A port of Mario Kart DS (Europe) to the **Miyoo A30** (Allwinner A33 ARMv7,
+  Mali-400 GPU with OpenGL ES 2.0, 480×640 portrait panel, glibc 2.23 / Linux 3.4,
+  spruceOS).
+- Renders the DS's 640×480 output into a GPU framebuffer, rotated for the A30
+  panel, with a 2× scale 3D target and CPU-rendered 2D layers.
+- **No ROM, game assets, or copyrighted files are included.** You must supply
+  your own supported dump.
+- First release: vanilla single-player; no mods, online play, or local wireless.
 
-Each time the game starts you'll be asked for a language (English, Français, Deutsch, Italiano or Español). The one
-you picked last time is already selected.
+## Install
 
-## Controls
-The controls are the same as on the DS: Circle, Cross, Triangle and Square are A, B, X and Y (by where they sit on
-the pad), the D-pad or left stick steers, and L, R, START and SELECT work as usual. Hold SELECT to blow up your
-balloons in Balloon Battle. The front touch screen is the DS touch screen.
+### What you need
 
-In races the race fills the screen and the bottom screen becomes a HUD over it, like a console Mario Kart: the
-racers list under the item box, the time at the top, a round map around you in the lower right corner, and the pause menu in the
-middle. Touching them works like touching the DS's bottom screen. Outside races you get the big screen with the
-small one in the corner.
+- A Miyoo A30 running spruceOS (or a compatible A30 custom firmware).
+- Your own dump of **Mario Kart DS (Europe)**, game code `AMCP`, named `rom.nds`.
+- The release archive (`mkds-a30.tar` or the extracted distribution) from this
+  repository's Releases page.
 
-There are a few extras:
-- **SELECT + R** swaps the top and bottom screens.
-- **SELECT + L** switches between that and showing just one screen.
-- **Touch the top left corner** of the screen to open the settings. The game pauses while they are open; tap Back,
-  tap outside the box or press Circle to go back. Tap a setting to change it (tap its left arrow to go back one), or use
-  Up/Down to pick a setting and Left/Right to change it.
-  - **Anti-aliasing**: Off, 2x or 4x, smooths the jagged edges of the 3D.
-  - **Race screen**: **HUD** (the race fills the screen) or **Classic** (the big screen with the small one in the
-    corner, like outside races).
-  - **3D resolution**: 1x, 2x or 3x the DS resolution. 2x is the default.
-  - **Mod**: None, or one of the mods you've added (see Mods). It applies when you restart the game.
-  - **Unlock all**: tap Unlock (or press Cross on it) and restart the game to unlock every cup, character and kart.
-    This changes your save for good. (Thanks to [mkds-android](https://github.com/RonyxDumb/mkds-android) for this, the
-    round map, the mod support and some widescreen HUD fixes.)
+### Steps
 
-## Mods
-Put a mod for Mario Kart DS (Europe) in `ux0:data/mkds/mods/`: either an **.xdelta** patch, the usual way ROM hacks
-are shared, or a ROM that's already patched (**.nds**). The file name is the mod's name. The next time the game starts,
-it adds the mod (a progress bar shows it): the mod gets its own folder, `mods/<name>/`, with the game made from it and
-its own save, and the .xdelta or .nds you put there is deleted. Then pick the mod in the settings under Mod and restart
-the game. If a mod can't be added, the game says why and renames its file to `.failed`.
+1. Extract the package into `/mnt/SDCARD/Roms/A30PORTS/`.
+2. Put your own `rom.nds` inside the `Mario Kart DS/` folder.
+3. Launch **Mario Kart DS** from **Games → Ports**.
 
-The game's code here is the port's own, not the ROM's, so a mod brings its files: every file of the game that the mod
-changes (graphics, models, courses that take the place of the original ones, music, texts) is used. Courses, cups and
-menus that a mod adds with its own code are not. With CTGP Nitro, for example, you get its title, menus and artwork
-and its versions of the original courses, but not its new courses. When a mod changes the game's code, its sound
-archive is left out too.
+Expected layout:
 
-## Playing online
-Nintendo WFC works out of the box through [Wiimmfi](https://wiimmfi.de), the community server that keeps DS online
-play alive. Just connect your Vita to Wi-Fi and pick Nintendo WFC in the game: there's nothing to set up, the game
-uses the Vita's own connection, so the game's Nintendo WFC Settings option is gone. The first time, the game creates your Wiimmfi account and remembers it in
-`ux0:data/mkds/wfc.bin`, so keep that file if you move your save to another Vita.
-
-## Files
-| Where | What |
-|---|---|
-| `ux0:data/mkds/rom.nds` | your ROM |
-| `ux0:data/mkds/mkds.sav` | your save |
-| `ux0:data/mkds/language.txt` | the language you picked last |
-| `ux0:data/mkds/settings.txt` | your settings |
-| `ux0:data/mkds/wfc.bin` | your Nintendo WFC (Wiimmfi) account |
-| `ux0:data/mkds/mods/<mod>/` | a mod you added: `game.nds` (the game with the mod) and `save.sav` (its save) |
-| `ux0:data/mkds/mkds.log` | a short log of the last startup, plus any errors |
-
-If something goes wrong, the log and any crash dump in `ux0:data/` (a `.psp2dmp` file) are the best things to share.
-
-## Building it yourself
-You'll need [VitaSDK](https://vitasdk.org) with the vitaShaRK, libmathneon and SceShaccCgExt packages
-(install them with `vdpm`; vitaGL comes with the source in `vita/vitagl` and is built with anti-aliasing support), clang 17 or newer with the ARM target, CMake 3.22 or newer, and Ninja.
-
-```bash
-export VITASDK=/usr/local/vitasdk
-cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/vita/toolchain.cmake
-ninja -C build
+```
+A30PORTS/
+  Mario Kart DS.sh
+  Mario Kart DS/
+    mkds
+    menu.png
+    rom.nds       # supplied by you
 ```
 
-That gives you `build/mkds.vpk`. Clang compiles the code, and VitaSDK's GCC and tools link it and package the VPK.
+Saves are written to `mkds.sav` next to the executable. The launcher keeps the
+current log in `log.txt` and previous runs in `log.1.txt` / `log.2.txt`.
 
-## How it works, briefly
-- **Memory.** The DS's memory (RAM, hardware registers, palettes, video memory...) lives in normal memory blocks, and
-  every fixed DS address in the game goes through `DS_ADDR()` / `DS_PTR()` to find its place.
-- **Threads.** The game runs on the first CPU core, drawing to the screen on the second, the 2D graphics and sound on
-  the third, and the 3D geometry on the fourth (that's what CapUnlocker is for).
-- **3D.** The game's 3D commands are processed on their own thread. Models that don't change are turned into GPU
-  meshes once and then drawn, lit and textured by the GPU, following the DS's own rules.
-- **2D.** The DS's 2D layers are drawn on the CPU (only the lines that changed, when possible) straight into GPU
-  textures, and the GPU blends in the 3D.
-- **Frame timing.** The game runs in step with the Vita's screen, so every frame is ready just before it's shown.
+### ROM requirements
+
+| | |
+| --- | --- |
+| Game | Mario Kart DS (Europe) |
+| Game code | `AMCP` |
+| Filename | `rom.nds` |
+| Format | Nintendo DS ROM (`.nds`) |
+
+## Controls
+
+| A30 | DS |
+|---|---|
+| D-pad / left stick | D-pad |
+| A (right) | A |
+| B (bottom) | B |
+| X (top) | X |
+| Y (left) | Y |
+| L1 (outer left shoulder) | L |
+| L2 (inner left trigger) | nothing |
+| R1 (outer right shoulder) | R (hop / drift) |
+| R2 (inner right trigger) | swap the two screens |
+| Start | Start |
+| Select | Select |
+| Select + R1 | swap the two screens |
+| Select + L1 | one screen |
+| Select + Start (hold ~1 s) | quit to the menu (saves first) |
+
+There is no touchscreen: the DS menus are all reachable with the D-pad and A/B.
+The A30 pad is mapped as L1=button 4, R1=button 5, L2=axis 2 (unused),
+R2=axis 5. If a unit reports the face buttons in the other order, set
+`A30_SWAP_AB=1` and/or `A30_SWAP_XY=1` in the launcher.
+
+Races use the one-screen HUD layout: the race fills the 4:3 screen, with the
+item box, time/lap, position and round map overlaid.
+
+## Notes
+
+- 3D is drawn on the GPU at 2× the DS resolution (512×384) by default and
+  composited to 640×480. `A30_SCALE=1` or `A30_SCALE=3` overrides it.
+- Audio runs at 48 kHz with 4096-sample buffers. The `A30_AUDIO_RATE` and
+  `A30_AUDIO_FRAMES` environment variables override this; `A30_AUDIO_RATE=32768`
+  mixes at the DS's native rate.
+- An occasional ALSA underrun may appear in `log.txt`; it does not affect
+  gameplay.
+- More details: [`a30/README-a30.md`](a30/README-a30.md).
+
+## Build from source
+
+### Miyoo A30 build
+
+The A30 build uses an ARMv7 hard-float cross toolchain with SDL2 headers and an
+A30 sysroot. The shared Docker image `a30-toolchain:latest` is used by the
+scripts; it contains third-party/device files and is not included in this
+repository.
+
+```sh
+sh a30/build.sh          # builds mkds-a30 via Makefile.a30 inside the image
+sh a30/package.sh        # strips it and creates a30/dist/mkds-a30.tar
+```
+
+Useful overrides: `A30_IMAGE` for the Docker image name. When calling
+`Makefile.a30` directly, `A30_SDL_INC` and `A30_SYSROOT` point at the SDL2
+headers and target sysroot, and `BUILD`, `TARGET`, `MIYOO`, `HOST_GL` select the
+build directory and variant.
+
+### Host build (development)
+
+```sh
+sh a30/build_host.sh     # builds mkds-host and mkds-host-es2 via Makefile.host
+```
+
+The host build needs the `jgr-host-i386:build` image (`A30_HOST_IMAGE` overrides
+it; 32-bit Linux, SDL2, Mesa/GLES) and is intended for fast renderer iteration
+using `tools/host`.
+
+## Known limitations
+
+- The Mali-400 is OpenGL ES 2.0 only. `glBlitFramebuffer` is a no-op in
+  `a30-glshims.c`, so N64/DS framebuffer-copy effects (such as pause blur and
+  some transitions) are not reproduced yet, and MSAA is effectively disabled.
+- A30 v1 is single-player only; mods, online and wireless are not wired up.
+- This is a work-in-progress port; expect rough edges and verify behaviour on
+  your own device before reporting issues.
 
 ## Credits
+
 - Tyler Zars and RonyxDumb for the Mario Kart DS decompilation
-- Rinnegatamante for vitaGL
-- GrapheneCt for CapUnlocker
-- The Wiimmfi team for keeping DS online play alive
-- XZ Embedded (Lasse Collin and contributors) for reading compressed mod patches
+- PupueStudios for the PS Vita port (see [`README-vita.md`](README-vita.md))
+- The A30 toolchain and test setup shared with the other A30 ports
+- The Wiimmfi and Nintendo DS homebrew communities
+
+See [`LICENSE`](LICENSE) for the upstream MIT license.

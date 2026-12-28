@@ -50,6 +50,12 @@
 #include "00/Scene/wi_fi_menu_scene.h"
 #include "Main/Menu/menu_shared_clear.h"
 
+#ifdef MKDS_AWARD_TEST
+#include "Main/Race/race_setup_block.h"
+#include "Main/Race/race_setup_input.h"
+#include "00/Menu/wi_fi_vs_setting.h"
+#endif
+
 const u8 gDWCUtilityLanguageTable[6] = {0, 1, 2, 3, 4, 5};
 const u32 gSceneFuncs[16] = {
     (u32) RunTitleScene,
@@ -267,6 +273,37 @@ s32 RunScenes(s16 *sceneNumber) {
     return 0;
 }
 
+#ifdef MKDS_AWARD_TEST
+// Test build: start straight in the cup-award cutscene with three karts on the podium and no menu needed.
+static void SetupAwardTestRace(void) {
+    s32 index;
+    ResetRaceSetup();
+    gRaceSetup->mNextHeader.mCourseId = COURSE_ID_AWARD;
+    gRaceSetup->mNextHeader.mCupIndex = 0;
+    gRaceSetup->mNextHeader.mMode = MODE_GRAND_PRIX;
+    gRaceSetup->mNextHeader.mRaceKind = RACE_KIND_AWARD;
+    gRaceSetup->mNextHeader.mEngineIndex = ENGINE_CLASS_SLOW;
+    gRaceSetup->mNextHeader.mCpuDifficulty = CPU_DIFFICULTY_EASY;
+    gRaceSetup->mNextHeader.mCourseNumber = 1;
+    gRaceSetup->mNextHeader.mFollowedKartIndex = 0;
+    for (index = 0; index < 8; index++) {
+        if (index < 3) {
+            SetNextRaceEntry(index, index, index * 3, PLAYER_KIND_CPU, -1, 3);
+        } else {
+            SetNextRaceEntry(index, 0, 0, PLAYER_KIND_NONE, -1, 3);
+        }
+    }
+    gMenuShared->mCupIndex = 0;
+    gMenuShared->mEngineIndex = ENGINE_CLASS_SLOW;
+    gMenuShared->mCupRankIndex = 0;
+    gMenuShared->mGrade = 0;
+    for (index = 0; index < 3; index++) {
+        gMenuShared->mCupRankCharacterIndices[index] = index;
+        gMenuShared->mCupRankKartIndices[index] = index * 3;
+    }
+}
+#endif
+
 void RunScenesForever(void) {
     HeapCall heapCall;
     gRunScenesState->mSceneNumber = SCENE_LOGO;
@@ -276,6 +313,10 @@ void RunScenesForever(void) {
         gMenuShared->mWLMenuKind = 0;
         gRunScenesState->mSceneNumber = SCENE_WL_MENU;
     }
+#ifdef MKDS_AWARD_TEST
+    SetupAwardTestRace();
+    gRunScenesState->mSceneNumber = SCENE_RACE;
+#endif
     do {
         gRunScenesState->mNextKind = RUN_SCENES_KIND_NONE;
         InitHeapCall(&heapCall, (u32) RunScenes);

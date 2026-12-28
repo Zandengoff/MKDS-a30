@@ -285,7 +285,6 @@ static void log_free_memory(void) {
     if (sceKernelGetFreeMemorySize(&info) >= 0) port_log("Free memory: %d MB", info.size_user / (1024 * 1024));
 }
 
-static uint64_t clock_us(void) { return sceKernelGetProcessTimeWide(); }
 
 static int s_main_priority;
 void present_async_thread_started(void) {
@@ -385,7 +384,6 @@ int main(void) {
     guest_set_language(vita_language_screen(system_language()));
     port_log("Game loaded");
     present_init();
-    g_present_clock_us = clock_us;
     port_log("Graphics ready");
     float aspect = (float) VITA_SCREEN_W / VITA_SCREEN_H;
     present_set_wide(aspect);

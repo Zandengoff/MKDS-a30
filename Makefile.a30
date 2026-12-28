@@ -1,0 +1,91 @@
+# Miyoo A30 cross-build (ARMv7 / hard-float) of the MKDS port.
+# Run inside the a30-toolchain:latest image from the repository root:
+#   make -f Makefile.a30 -j$(nproc)                      # GLES2 renderer + host-less runner
+#   make -f Makefile.a30 -j$(nproc) HOST_GL=0            # software 3D only
+# The runner still needs the user's own AMCP ROM at runtime.
+
+CROSS   ?= arm-linux-gnueabihf-
+CC      := $(CROSS)gcc
+BUILD   ?= build-a30
+TARGET  ?= mkds-a30
+HOST_GL ?= 1
+GLES2   ?= 1
+MIYOO   ?= 0
+EXTRA_DEFS ?=
+
+A30_SDL_INC ?= /workspace/SDL2-2.26.1/include
+A30_SYSROOT ?= /workspace/miyooa30
+
+COMMON := -O2 -g -std=gnu11 -march=armv7-a -mtune=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard \
+          -fno-strict-aliasing -fwrapv -fcommon -ffunction-sections -fdata-sections -w
+
+GAME_CFLAGS := $(COMMON) -fshort-wchar -Dconst= -fno-zero-initialized-in-bss \
+               -Dversion_EUR -Iinclude -Imsl_include -Iplatform/include \
+               -include include/port_prefix.h $(EXTRA_DEFS)
+LIB_CFLAGS  := $(COMMON) -fshort-wchar -Dconst= -fno-zero-initialized-in-bss \
+               -Dversion_EUR -Iinclude -Imsl_include -Iplatform/include \
+               -fsigned-char -include include/port_prefix.h
+PLAT_CFLAGS := $(COMMON) -Dversion_EUR -DPORT_PLATFORM_LAYER -Ia30/include -Iplatform/gl \
+               -Iinclude -Iplatform -Iplatform/include
+HOST_CFLAGS := $(PLAT_CFLAGS) -Iplatform/gl -Itools/host -Ia30/include
+
+GAME_SRC := $(shell find game -name '*.c' | sort)
+GAME_LIB := $(filter game/libs/%,$(GAME_SRC))
+GAME_MAIN := $(filter-out $(GAME_LIB),$(GAME_SRC))
+
+PLAT_SRC := $(filter-out platform/vita/%,$(wildcard platform/*.c)) \
+            platform/hostside/direct.c \
+            platform/hostside/memory.c \
+            platform/hostside/hostapi_posix.c
+
+ifeq ($(MIYOO),1)
+# Real device: SDL2 window/input/audio and the ES2 renderer.
+PLAT_SRC += $(wildcard platform/miyoo/*.c) $(wildcard platform/gl/*.c)
+HOST_SRC :=
+HOST_DEFS := -DMKDS_GLES2 -DMKDS_MIYOO
+PLAT_CFLAGS += -I$(A30_SDL_INC)
+GL_LIBS := -L$(A30_SYSROOT)/usr/miyoo/lib -L$(A30_SYSROOT)/usr/lib -lSDL2 -l:libGLESv2.so.2
+else
+HOST_SRC := tools/host/main.c tools/host/render.c
+ifeq ($(HOST_GL),1)
+PLAT_SRC += $(wildcard platform/gl/*.c)
+HOST_DEFS := -DHOST_GL $(if $(filter 1,$(GLES2)),-DMKDS_GLES2)
+GL_LIBS := -L$(A30_SYSROOT)/usr/miyoo/lib -L$(A30_SYSROOT)/usr/lib -l:libGLESv2.so.2 -l:libEGL.so.1
+else
+HOST_DEFS :=
+GL_LIBS :=
+endif
+endif
+
+OBJS := $(patsubst %.c,$(BUILD)/%.o,$(GAME_MAIN) $(GAME_LIB) $(PLAT_SRC) $(HOST_SRC))
+
+LDFLAGS := -static-libgcc -no-pie -rdynamic -Wl,--gc-sections -Wl,--wrap=powf
+LDLIBS  := -lpthread -lm -ldl $(GL_LIBS)
+
+.DEFAULT_GOAL := all
+all: $(TARGET)
+
+$(TARGET): $(OBJS)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
+
+$(BUILD)/game/libs/%.o: game/libs/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(LIB_CFLAGS) -MMD -MP -c $< -o $@
+
+$(BUILD)/game/%.o: game/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(GAME_CFLAGS) -MMD -MP -c $< -o $@
+
+$(BUILD)/platform/%.o: platform/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(PLAT_CFLAGS) $(HOST_DEFS) -MMD -MP -c $< -o $@
+
+$(BUILD)/tools/host/%.o: tools/host/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) $(HOST_DEFS) -MMD -MP -c $< -o $@
+
+clean:
+	rm -rf $(BUILD) $(TARGET)
+
+-include $(OBJS:.o=.d)
+.PHONY: all clean

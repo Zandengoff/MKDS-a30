@@ -10,6 +10,12 @@ void present_update(const FrameSnapshot *f, int scale);
 // screen as large as fits. t in 0..1: how far between the previous and the last snapshot the 3D is drawn (1: the
 // last one; less for frames in between at display rates above 60 Hz).
 void present_draw(const int layout[8], int w, int h, float t);
+// The current cup row's four icons (source x positions and row y on the bottom DS screen) shown as round HUD icons
+// at the bottom left; selected is the highlighted column. refresh = false holds the last complete strip (the game's
+// confirm panel covers part of the icons while it is open).
+void present_set_cup_icons(bool on, const int src_x[4], int src_y, int selected, bool refresh);
+// Draws a cropped part of the bottom DS screen (the post-race racer list, without the results image).
+void present_set_results_crop(bool on, int sx, int sy, int sw, int sh, int dx, int dy, int dw, int dh);
 void present_refresh_3d(void);
 void present_set_scale(int scale);
 void present_draw_overlay(const uint32_t *rgba, bool changed, int tw, int th, const int rect[4], int w, int h);
@@ -22,13 +28,9 @@ bool present_is_dual_3d(void);
 bool present_engine_a_on_top(void);
 
 typedef struct PresentStats {
-    uint32_t captures;
-    uint64_t gpu3d_us, capture_2d_us;
     uint32_t staged;
-    uint64_t stage_us;
 } PresentStats;
 extern PresentStats g_present_stats;
-extern uint64_t (*g_present_clock_us)(void);
 extern const char *volatile g_present_stage;
 
 bool present_async_start(const FrameSnapshot *(*take)(void), void (*release)(const FrameSnapshot *), int scale);
@@ -44,4 +46,3 @@ void present_set_hud(const PresentHudLayout *layout, bool draw);
 int present_hud_flags(void);
 bool present_hud_usable(void);
 bool present_hud_touch(int x, int y, int *ds_x, int *ds_y);
-extern void (*g_present_test_hook)(const FrameSnapshot *f);

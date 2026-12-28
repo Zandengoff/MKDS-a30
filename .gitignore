@@ -1,5 +1,39 @@
+# ROMs, saves and per-device data (never commit)
 *.nds
 *.srl
 *.sav
+rom.nds
+roms/
+mkds.sav
+wfc.bin
+
+# Build outputs
 build/
+build-*/
+mkds
+mkds-host
+mkds-host-*
+mkds-a30
+mkds-a30-*
+*.o
+*.d
 *.vpk
+*.tar
+*.sha256
+a30/dist/
+
+# Test frames and logs
+frames/
+frames-*/
+*.log
+*.ppm
+
+# Python
+__pycache__/
+*.pyc
+
+# OS / editor junk
+.DS_Store
+.idea/
+.vscode/
+*.swp

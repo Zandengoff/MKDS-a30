@@ -7,7 +7,13 @@
 #include "Main/Race/race_hud_keyboard_map_object_work.h"
 #include "Main/Save/ghost_record_file.h"
 
-s32 gCupPictureNitroOrRetroTable[1] = {2};
+// One flag per course id, read as [id * 2] by LoadCupPicture*: 0 = nitro picture folder, 1 = retro.
+// The decomp had only the first entry, so every picture after it used the retro folder.
+s32 gCupPictureNitroOrRetroTable[81] = {
+    [2 * 0x01] = 1, [2 * 0x09] = 1, [2 * 0x0a] = 1, [2 * 0x0b] = 1, [2 * 0x0c] = 1, [2 * 0x0d] = 1,
+    [2 * 0x0e] = 1, [2 * 0x0f] = 1, [2 * 0x10] = 1, [2 * 0x17] = 1, [2 * 0x23] = 1, [2 * 0x24] = 1,
+    [2 * 0x25] = 1, [2 * 0x26] = 1, [2 * 0x27] = 1, [2 * 0x28] = 1,
+};
 s32 gCupPictureNumberTable[81] = {0, 1, 0x10, 2, 0, 2, 0,   2, 0,   2, 0,   2, 0,   2, 0,    2, 0,   1, 8, 1, 1,   1,
                                   2, 1, 7,    1, 3, 1, 4,   1, 9,   1, 6,   0, 0xa, 0, 4,    0, 0xc, 0, 1, 2, 0,   0,
                                   2, 1, 0xe,  0, 8, 0, 0xb, 0, 0xe, 0, 5,   0, 6,   0, 0x10, 0, 9,   0, 3, 0, 0xf, 0,

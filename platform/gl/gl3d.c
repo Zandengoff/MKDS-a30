@@ -12,8 +12,18 @@
 
 #ifdef __vita__
 #include <vitaGL.h>
+#elif defined(MKDS_GLES2)
+#include <GLES2/gl2.h>
+#ifndef GL_DEPTH24_STENCIL8_OES
+#define GL_DEPTH24_STENCIL8_OES 0x88F0
+#endif
+#ifndef GL_DEPTH_STENCIL_ATTACHMENT
+#define GL_DEPTH_STENCIL_ATTACHMENT 0x821A // ES3 enum, accepted by the Mali ES2 driver
+#endif
+#define GL_DEPTH24_STENCIL8_OES_SUBST GL_DEPTH24_STENCIL8_OES
 #else
 #include <GLES3/gl3.h>
+#define GL_DEPTH24_STENCIL8_OES_SUBST GL_DEPTH24_STENCIL8
 #endif
 #include <math.h>
 #include <stdlib.h>
@@ -21,12 +31,32 @@
 
 static void wrap_forget(GLuint tex);
 
+static void g3tag(const char *where) {
+    GLenum e = glGetError();
+    if (e) port_log("Graphics: GL 0x%x at %s", (unsigned) e, where);
+}
+
 typedef struct Vertex {
     float x, y, z, w;
     uint8_t r, g, b, a;
     float s, t;
     float mode; // 0 modulate, 1 decal, 2 toon/highlight, 3 shadow; +4 when textured
 } Vertex;
+
+#if defined(MKDS_GLES2)
+// GLES2 has no core vertex array objects: bind the one layout the polygon path uses before each draw.
+#define glGenVertexArrays(n, p) ((void) (n), (void) (p))
+#define glBindVertexArray(v) ((void) (v))
+static void poly_attribs(void) {
+    GLsizei st = (GLsizei) sizeof(Vertex);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, st, (void *) 0);
+    glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_FALSE, st, (void *) 16);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, st, (void *) 20);
+    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, st, (void *) 28);
+    for (int i = 0; i < 4; i++) glEnableVertexAttribArray((GLuint) i);
+}
+static GLuint s_toon_tex;
+#endif
 
 #ifdef __vita__
 static const char *VS = "void main(float4 pos, float4 color, float2 uv, float mode,\n"
@@ -36,9 +66,14 @@ static const char *VS = "void main(float4 pos, float4 color, float2 uv, float mo
                             "  v_color = color / 31.0; v_uv = uv / (16.0 * tex_size); v_mode = mode;\n"
                             "  gl_Position = float4(pos.x * wide, pos.y, pos.z, pos.w);\n"
                             "}\n";
-static const char *FS = "float4 main(float4 v_color : TEXCOORD2, float2 v_uv : TEXCOORD0, float v_mode : TEXCOORD1,\n"
+static const char *FS = "float2 wrap_uv(float2 uv, float2 mirror) {\n"
+                        "  if (mirror.x > 0.5) uv.x = 1.0 - abs(mod(uv.x, 2.0) - 1.0);\n"
+                        "  if (mirror.y > 0.5) uv.y = 1.0 - abs(mod(uv.y, 2.0) - 1.0);\n"
+                        "  return uv;\n"
+                        "}\n"
+                        "float4 main(float4 v_color : TEXCOORD2, float2 v_uv : TEXCOORD0, float v_mode : TEXCOORD1,\n"
                         "            uniform sampler2D tex : TEXUNIT0, uniform float alpha_ref, uniform float highlight,\n"
-                        "            uniform float3 toon[32]) : COLOR {\n"
+                        "            uniform float2 mirror, uniform float3 toon[32]) : COLOR {\n"
                         "  float4 c = v_color;\n"
                         "  float m = floor(v_mode + 0.5);\n"
                         "  bool textured = m >= 4.0;\n"
@@ -49,7 +84,7 @@ static const char *FS = "float4 main(float4 v_color : TEXCOORD2, float2 v_uv : T
                         "    if (highlight > 0.5) { c.rgb = float3(c.r, c.r, c.r); add = tc; } else c.rgb = tc;\n"
                         "  }\n"
                         "  if (textured) {\n"
-                        "    float4 t = tex2D(tex, v_uv);\n"
+                        "    float4 t = tex2D(tex, wrap_uv(v_uv, mirror));\n"
                         "    if (m == 1.0) c = float4(lerp(c.rgb, t.rgb, t.a), c.a);\n"
                         "    else c *= t;\n"
                         "  }\n"
@@ -88,6 +123,55 @@ static const char *MESH_VS =
     "  if (misc.x > 0.5) uv = texmode > 0.5 ? floor((st.x * tm.xy + st.y * tm.zw + tm2) / 4096.0) : st;\n"
     "  v_color = float4(c, draw_color.a) / 31.0; v_uv = uv / (16.0 * tex_size); v_mode = mode;\n"
     "}\n";
+#elif defined(MKDS_GLES2)
+static const char *VS = "#version 100\n"
+                        "attribute vec4 pos;\n"
+                        "attribute vec4 color;\n"
+                        "attribute vec2 uv;\n"
+                        "attribute float mode;\n"
+                        "uniform vec2 tex_size;\n"
+                        "uniform float wide;\n"
+                        "varying vec4 v_color;\n"
+                        "varying vec2 v_uv;\n"
+                        "varying float v_mode;\n"
+                        "void main() {\n"
+                        "  v_color = color / 31.0; v_uv = uv / (16.0 * tex_size); v_mode = mode;\n"
+                        "  gl_Position = vec4(pos.x * wide, pos.y, pos.z, pos.w);\n"
+                        "}\n";
+static const char *FS = "#version 100\n"
+                        "precision mediump float;\n"
+                        "uniform sampler2D tex;\n"
+                        "uniform float alpha_ref;\n"
+                        "uniform bool highlight;\n"
+                        "uniform sampler2D toon;\n"
+                        "uniform vec2 mirror;\n"
+                        "varying vec4 v_color;\n"
+                        "varying vec2 v_uv;\n"
+                        "varying float v_mode;\n"
+                        "vec2 wrap_uv(vec2 uv) {\n"
+                        "  if (mirror.x > 0.5) uv.x = 1.0 - abs(mod(uv.x, 2.0) - 1.0);\n"
+                        "  if (mirror.y > 0.5) uv.y = 1.0 - abs(mod(uv.y, 2.0) - 1.0);\n"
+                        "  return uv;\n"
+                        "}\n"
+                        "void main() {\n"
+                        "  vec4 c = v_color;\n"
+                        "  float m = v_mode;\n"
+                        "  bool textured = m >= 4.0;\n"
+                        "  if (textured) m -= 4.0;\n"
+                        "  vec3 add = vec3(0.0);\n"
+                        "  if (m == 2.0) {\n"
+                        "    vec3 tc = texture2D(toon, vec2((floor(c.r * 31.0 + 0.5) + 0.5) / 32.0, 0.5)).rgb;\n"
+                        "    if (highlight) { c.rgb = vec3(c.r); add = tc; } else c.rgb = tc;\n"
+                        "  }\n"
+                        "  if (textured) {\n"
+                        "    vec4 t = texture2D(tex, wrap_uv(v_uv));\n"
+                        "    if (m == 1.0) c = vec4(mix(c.rgb, t.rgb, t.a), c.a);\n"
+                        "    else c *= t;\n"
+                        "  }\n"
+                        "  c.rgb = min(c.rgb + add, vec3(1.0));\n"
+                        "  if (c.a < 0.5 / 31.0 || c.a <= alpha_ref) discard;\n"
+                        "  gl_FragColor = c;\n"
+                        "}\n";
 #else
 static const char *VS = "#version 300 es\n"
                             "layout(location = 0) in vec4 pos;\n"
@@ -110,10 +194,16 @@ static const char *FS = "#version 300 es\n"
                         "uniform float alpha_ref;\n"
                         "uniform bool highlight;\n"
                         "uniform vec3 toon[32];\n"
+                        "uniform vec2 mirror;\n"
                         "in vec4 v_color;\n"
                         "in vec2 v_uv;\n"
                         "flat in float v_mode;\n"
                         "out vec4 color;\n"
+                        "vec2 wrap_uv(vec2 uv) {\n"
+                        "  if (mirror.x > 0.5) uv.x = 1.0 - abs(mod(uv.x, 2.0) - 1.0);\n"
+                        "  if (mirror.y > 0.5) uv.y = 1.0 - abs(mod(uv.y, 2.0) - 1.0);\n"
+                        "  return uv;\n"
+                        "}\n"
                         "void main() {\n"
                         "  vec4 c = v_color;\n"
                         "  float m = v_mode;\n"
@@ -125,7 +215,7 @@ static const char *FS = "#version 300 es\n"
                         "    if (highlight) { c.rgb = vec3(c.r); add = tc; } else c.rgb = tc;\n"
                         "  }\n"
                         "  if (textured) {\n"
-                        "    vec4 t = texture(tex, v_uv);\n"
+                        "    vec4 t = texture(tex, wrap_uv(v_uv));\n"
                         "    if (m == 1.0) c = vec4(mix(c.rgb, t.rgb, t.a), c.a);\n"
                         "    else c *= t;\n"
                         "  }\n"
@@ -182,7 +272,7 @@ static const char *MESH_VS =
     "}\n";
 #endif
 
-static GLuint s_prog, s_vao, s_vbo, s_fbo, s_color, s_depth;
+static GLuint s_prog, s_vao, s_vbo, s_fbo, s_color, s_depth, s_stencil;
 static GLint s_u_tex_size, s_u_alpha_ref, s_u_wide, s_u_highlight, s_u_toon;
 
 enum { FK_PLAIN, FK_TEX, FK_DECAL, FK_FULL, FK_COUNT };
@@ -195,13 +285,18 @@ static char *fs_variant(int kind, bool keep) {
 #ifdef __vita__
         static const char *const body[3] = {
             "",
-            "  c *= tex2D(tex, v_uv);\n",
-            "  float4 t = tex2D(tex, v_uv);\n  c = float4(lerp(c.rgb, t.rgb, t.a), c.a);\n"};
+            "  c *= tex2D(tex, wrap_uv(v_uv));\n",
+            "  float4 t = tex2D(tex, wrap_uv(v_uv));\n  c = float4(lerp(c.rgb, t.rgb, t.a), c.a);\n"};
+#elif defined(MKDS_GLES2)
+        static const char *const body[3] = {
+            "",
+            "  c *= texture2D(tex, wrap_uv(v_uv));\n",
+            "  vec4 t = texture2D(tex, wrap_uv(v_uv));\n  c = vec4(mix(c.rgb, t.rgb, t.a), c.a);\n"};
 #else
         static const char *const body[3] = {
             "",
-            "  c *= texture(tex, v_uv);\n",
-            "  vec4 t = texture(tex, v_uv);\n  c = vec4(mix(c.rgb, t.rgb, t.a), c.a);\n"};
+            "  c *= texture(tex, wrap_uv(v_uv));\n",
+            "  vec4 t = texture(tex, wrap_uv(v_uv));\n  c = vec4(mix(c.rgb, t.rgb, t.a), c.a);\n"};
 #endif
         char *a = strstr(src, "  float m = ");
         if (!a) a = strstr(src, "  float m = v_mode;");
@@ -236,7 +331,7 @@ static bool fs_keep(bool translucent, GLuint tex, uint32_t attr, uint32_t texima
     return !tex || mode == 1 || (fmt >= 2 && fmt <= 4 && !(teximage & (1u << 29)));
 }
 
-enum { CU_TEX_SIZE, CU_ALPHA_REF, CU_WIDE, CU_HIGHLIGHT, CU_TOON, CU_COUNT };
+enum { CU_TEX_SIZE, CU_ALPHA_REF, CU_WIDE, CU_HIGHLIGHT, CU_TOON, CU_MIRROR, CU_COUNT };
 static GLuint s_cprog[FV_COUNT];
 static GLint s_cl[FV_COUNT][CU_COUNT];
 static uint32_t s_cframe[FV_COUNT];
@@ -288,7 +383,8 @@ static void decode_into(GLuint tex, const VramMap *map, const uint8_t *vram, uin
     tex_decode(map, vram, teximage, pltt, texels);
     for (uint32_t i = 0; i < w * h; i++) texels[i] = (texels[i] & 0xffffff) | alpha8[(texels[i] >> 24) & 31];
     glBindTexture(GL_TEXTURE_2D, tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei) w, (GLsizei) h, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei) w, (GLsizei) h, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
+    g3tag("decode");
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     s_frame_decode_ns += hapi_now_ns() - t0;
@@ -420,8 +516,11 @@ static void set_wrap_of(GLuint tex, uint32_t teximage) {
     if (s_wrap_set[slot].tex == tex && s_wrap_set[slot].wrap == wrap) return;
     s_wrap_set[slot].tex = tex;
     s_wrap_set[slot].wrap = wrap;
-    GLint ws = !(teximage & (1u << 16)) ? GL_CLAMP_TO_EDGE : (teximage & (1u << 18)) ? GL_MIRRORED_REPEAT : GL_REPEAT;
-    GLint wt = !(teximage & (1u << 17)) ? GL_CLAMP_TO_EDGE : (teximage & (1u << 19)) ? GL_MIRRORED_REPEAT : GL_REPEAT;
+    // Mirror-repeat is emulated in the fragment shader (wrap_uv), so the hardware only needs clamp or repeat.
+    // Some GLES2 drivers (including the A30) lack GL_OES_texture_mirrored_repeat; falling back to GL_REPEAT there
+    // tiled the hub texture across the tyre tread.
+    GLint ws = (teximage & (1u << 16)) ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+    GLint wt = (teximage & (1u << 17)) ? GL_REPEAT : GL_CLAMP_TO_EDGE;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, ws);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wt);
 }
@@ -515,7 +614,7 @@ static GLuint compile_checked(GLenum type, const char *src, bool *ok_out) {
 // Render targets: one per screen (dual-screen 3D draws both screens in one present, at different widths; a target
 // recreated for the second one would be gone before the first one is composited, on some drivers).
 typedef struct Target {
-    GLuint fbo, color, depth;
+    GLuint fbo, color, depth, stencil;
     int w, h, samples;
 } Target;
 static int s_samples, s_msaa;
@@ -525,10 +624,10 @@ static int s_slot;
 
 void gl3d_use_target(int slot) {
     Target *t = &s_targets[s_slot];
-    t->fbo = s_fbo, t->color = s_color, t->depth = s_depth, t->w = s_w, t->h = s_h, t->samples = s_samples;
+    t->fbo = s_fbo, t->color = s_color, t->depth = s_depth, t->stencil = s_stencil, t->w = s_w, t->h = s_h, t->samples = s_samples;
     s_slot = slot >= 0 && slot <= 2 ? slot : 0;
     t = &s_targets[s_slot];
-    s_fbo = t->fbo, s_color = t->color, s_depth = t->depth, s_w = t->w, s_h = t->h, s_samples = t->samples;
+    s_fbo = t->fbo, s_color = t->color, s_depth = t->depth, s_stencil = t->stencil, s_w = t->w, s_h = t->h, s_samples = t->samples;
 }
 
 static void ensure_target(int w, int h) {
@@ -538,20 +637,39 @@ static void ensure_target(int w, int h) {
         glDeleteFramebuffers(1, &s_fbo);
         glDeleteTextures(1, &s_color);
         glDeleteRenderbuffers(1, &s_depth);
+#if defined(MKDS_GLES2)
+        glDeleteRenderbuffers(1, &s_stencil);
+        s_stencil = 0;
+#endif
     }
     s_w = w;
     s_h = h;
     s_samples = samples;
     glGenTextures(1, &s_color);
     glBindTexture(GL_TEXTURE_2D, s_color);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    g3tag("target tex");
     glGenRenderbuffers(1, &s_depth);
     glBindRenderbuffer(GL_RENDERBUFFER, s_depth);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
+#if defined(MKDS_GLES2)
+#if defined(MKDS_MIYOO)
+    // Mali's ES2 driver exposes OES_packed_depth_stencil but rejects the packed attachment;
+    // separate depth and stencil renderbuffers work.
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, w, h);
+    glGenRenderbuffers(1, &s_stencil);
+    glBindRenderbuffer(GL_RENDERBUFFER, s_stencil);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_STENCIL_INDEX8, w, h);
+#else
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8_OES, w, h);
+#endif
+#else
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8_OES_SUBST, w, h);
+#endif
+    g3tag("target rb");
     glGenFramebuffers(1, &s_fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, s_fbo);
 #ifdef __vita__
@@ -559,10 +677,21 @@ static void ensure_target(int w, int h) {
     else
 #endif
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_color, 0);
+#if defined(MKDS_GLES2)
+#if defined(MKDS_MIYOO)
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, s_depth);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, s_stencil);
+#else
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, s_depth);
+#endif
+#else
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, s_depth);
+#endif
+    g3tag("target attach");
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         port_log("Graphics: cannot create the 3D target");
     }
+    g3tag("target");
 }
 
 static void calibrate_culling(void);
@@ -571,11 +700,11 @@ static bool s_gpu_vertices_ok;
 
 enum { MU_M0, MU_M1, MU_M2, MU_M3, MU_XS, MU_COLOR, MU_ST, MU_TEXMODE, MU_TM, MU_TM2, MU_MASK, MU_VC0, MU_VC1,
        MU_VC2, MU_EMI, MU_LDIR, MU_LHALF, MU_LSPE, MU_LDIF, MU_LAMB, MU_USE_TABLE, MU_SHIN, MU_TEX_SIZE, MU_MODE,
-       MU_ALPHA_REF, MU_HIGHLIGHT, MU_TOON, MU_COUNT };
+       MU_ALPHA_REF, MU_HIGHLIGHT, MU_TOON, MU_MIRROR, MU_COUNT };
 static const char *const s_mesh_uniform_names[MU_COUNT] = {
     "m0", "m1", "m2", "m3", "xs", "draw_color", "draw_st", "texmode", "tm", "tm2", "mask", "vc0", "vc1",
     "vc2", "emi", "ldir", "lhalf", "lspe", "ldif", "lamb", "use_table", "shin", "tex_size", "mode",
-    "alpha_ref", "highlight", "toon"};
+    "alpha_ref", "highlight", "toon", "mirror"};
 static GLint s_mlocs[FV_COUNT][MU_COUNT];
 static GLuint s_mprog[FV_COUNT], s_mesh_vao;
 static int s_mcur, s_mlight[FV_COUNT];
@@ -602,6 +731,10 @@ static GLuint mesh_link(GLuint vs, GLuint fs, GLint *locs) {
 }
 
 static void mesh_init(const GLuint *fsv) {
+#if defined(MKDS_GLES2)
+    (void) fsv; // GPU vertex lists are not ported to ES2 yet (plan section 5.5)
+    return;
+#else
     GLuint vs = compile(GL_VERTEX_SHADER, MESH_VS);
     s_mprog[FK_FULL * 2] = mesh_link(vs, fsv[FK_FULL * 2], s_mlocs[FK_FULL * 2]);
     if (!s_mprog[FK_FULL * 2]) {
@@ -618,6 +751,7 @@ static void mesh_init(const GLuint *fsv) {
     glGenVertexArrays(1, &s_mesh_vao);
     memset(s_mesh_vbo_gen, 0xff, sizeof(s_mesh_vbo_gen));
     s_mesh_ok = true;
+#endif
 }
 
 bool gl3d_meshes_supported(void) { return s_mesh_ok; }
@@ -662,6 +796,15 @@ static GLuint mesh_vbo(uint32_t id, uint32_t gen, uint32_t *count) {
 bool gl3d_gpu_vertices_supported(void) { return s_gpu_vertices_ok; }
 
 void gl3d_init(void) {
+#if defined(MKDS_GLES2)
+    glGenTextures(1, &s_toon_tex);
+    glBindTexture(GL_TEXTURE_2D, s_toon_tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 32, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+#endif
     GLuint vs = compile(GL_VERTEX_SHADER, VS);
     GLuint fsv[FV_COUNT];
     for (int v = 0; v < FV_COUNT; v++) {
@@ -696,8 +839,12 @@ void gl3d_init(void) {
         s_cl[v][CU_WIDE] = glGetUniformLocation(prog, "wide");
         s_cl[v][CU_HIGHLIGHT] = glGetUniformLocation(prog, "highlight");
         s_cl[v][CU_TOON] = glGetUniformLocation(prog, "toon");
+        s_cl[v][CU_MIRROR] = glGetUniformLocation(prog, "mirror");
         glUseProgram(prog);
         glUniform1i(glGetUniformLocation(prog, "tex"), 0);
+#if defined(MKDS_GLES2)
+        glUniform1i(glGetUniformLocation(prog, "toon"), 1);
+#endif
     }
     s_prog = s_cprog[FK_FULL * 2];
     s_u_tex_size = s_cl[FK_FULL * 2][CU_TEX_SIZE];
@@ -716,7 +863,9 @@ void gl3d_init(void) {
     glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *) 28);
     for (int i = 0; i < 4; i++) glEnableVertexAttribArray((GLuint) i);
     glBindVertexArray(0);
+#if !defined(MKDS_GLES2)
     mesh_init(fsv);
+#endif
     glUseProgram(s_prog);
     calibrate_culling();
 }
@@ -725,7 +874,7 @@ static void calibrate_culling(void) {
     GLuint tex, fbo;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glGenFramebuffers(1, &fbo);
@@ -749,9 +898,13 @@ static void calibrate_culling(void) {
     glBindVertexArray(s_vao);
     glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
     glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STREAM_DRAW);
+#if defined(MKDS_GLES2)
+    poly_attribs();
+#endif
     glEnable(GL_CULL_FACE);
     glFrontFace(GL_CCW);
     glCullFace(GL_BACK);
+
     glDrawArrays(GL_TRIANGLES, 0, 6);
     glDisable(GL_CULL_FACE);
     uint8_t px[4] = {0, 0, 0, 0};
@@ -1242,6 +1395,24 @@ static void push_polygon(const Gx3dFrame *f, const GxPolygon *p, Vertex **out, G
 
 static float s_frame_alpha_ref, s_frame_highlight, s_frame_toon[32 * 3];
 
+#if defined(MKDS_GLES2)
+// ES2 forbids dynamic indexing of a uniform array in the fragment shader: the 32-colour toon table is a 32x1 texture.
+static GLuint s_toon_tex;
+static void toon_upload(void) {
+    uint8_t px[32 * 4];
+    for (int i = 0; i < 32; i++) {
+        px[i * 4 + 0] = (uint8_t) (s_frame_toon[i * 3 + 0] * 255.0f + 0.5f);
+        px[i * 4 + 1] = (uint8_t) (s_frame_toon[i * 3 + 1] * 255.0f + 0.5f);
+        px[i * 4 + 2] = (uint8_t) (s_frame_toon[i * 3 + 2] * 255.0f + 0.5f);
+        px[i * 4 + 3] = 255;
+    }
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, s_toon_tex);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 32, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    glActiveTexture(GL_TEXTURE0);
+}
+#endif
+
 static void use_mesh_program(int v) {
     s_mcur = v;
     glUseProgram(s_mprog[v]);
@@ -1249,7 +1420,9 @@ static void use_mesh_program(int v) {
         s_mframe[v] = s_frame;
         glUniform1f(s_mlocs[v][MU_ALPHA_REF], s_frame_alpha_ref);
         glUniform1f(s_mlocs[v][MU_HIGHLIGHT], s_frame_highlight);
+#if !defined(MKDS_GLES2)
         glUniform3fv(s_mlocs[v][MU_TOON], 32, s_frame_toon);
+#endif
         s_mlight[v] = -1;
     }
 }
@@ -1261,7 +1434,9 @@ static void use_cpu_program(int v) {
         glUniform1f(s_cl[v][CU_WIDE], 1.0f);
         glUniform1f(s_cl[v][CU_ALPHA_REF], s_frame_alpha_ref);
         glUniform1f(s_cl[v][CU_HIGHLIGHT], s_frame_highlight);
+#if !defined(MKDS_GLES2)
         glUniform3fv(s_cl[v][CU_TOON], 32, s_frame_toon);
+#endif
     }
 }
 
@@ -1329,6 +1504,7 @@ static void mesh_draw(const Gx3dFrame *f, const Batch *b) {
         glCullFace(front ? GL_BACK : GL_FRONT);
     }
     mesh_bind(d->mesh);
+
     glDrawElements(GL_TRIANGLES, (GLsizei) b->count, GL_UNSIGNED_SHORT, (void *) 0);
 }
 
@@ -1460,6 +1636,7 @@ uint32_t gl3d_render(const Gx3dFrame *f, const Gx3dFrame *prev, float t, const F
     glDepthMask(GL_TRUE);
     glStencilMask(0xff);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    g3tag("clear");
 
     float alpha_ref = (f->disp3dcnt & 4) ? f->alpha_ref / 31.0f : 0.0f;
     s_frame_alpha_ref = alpha_ref > 0 ? alpha_ref : -1.0f;
@@ -1470,11 +1647,17 @@ uint32_t gl3d_render(const Gx3dFrame *f, const Gx3dFrame *prev, float t, const F
         s_frame_toon[i * 3 + 1] = ((c >> 5) & 31) / 31.0f;
         s_frame_toon[i * 3 + 2] = ((c >> 10) & 31) / 31.0f;
     }
+#if defined(MKDS_GLES2)
+    toon_upload();
+#endif
     int cur_prog = -1;
     bool on_mesh = false;
     glBindVertexArray(s_vao);
     glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr) ((out - s_verts) * sizeof(Vertex)), s_verts, GL_STREAM_DRAW);
+#if defined(MKDS_GLES2)
+    poly_attribs();
+#endif
     glEnable(GL_DEPTH_TEST);
     glActiveTexture(GL_TEXTURE0);
     bool blending = f->disp3dcnt & 8;
@@ -1528,10 +1711,15 @@ uint32_t gl3d_render(const Gx3dFrame *f, const Gx3dFrame *prev, float t, const F
                 S.tex = (int) b->tex;
             }
             set_wrap_of(b->tex, b->teximage);
+            float ms = (b->teximage & (1u << 16)) && (b->teximage & (1u << 18)) ? 1.0f : 0.0f;
+            float mt = (b->teximage & (1u << 17)) && (b->teximage & (1u << 19)) ? 1.0f : 0.0f;
+            if (b->draw >= 0) glUniform2f(s_mlocs[s_mcur][MU_MIRROR], ms, mt);
+            else glUniform2f(s_cl[want][CU_MIRROR], ms, mt);
             if (b->draw < 0)
                 glUniform2f(s_cl[want][CU_TEX_SIZE], (float) TEX_WIDTH(b->size_bits), (float) TEX_HEIGHT(b->size_bits));
         } else if (b->draw < 0) {
             glUniform2f(s_cl[want][CU_TEX_SIZE], 1, 1);
+            glUniform2f(s_cl[want][CU_MIRROR], 0, 0);
         }
         if (b->shadow) {
             // Shadow volumes: the mask (polygon ID 0) marks the stencil (bit 7) where the depth test fails; a shadow
@@ -1544,14 +1732,17 @@ uint32_t gl3d_render(const Gx3dFrame *f, const Gx3dFrame *prev, float t, const F
                 st_stencil_func(GL_ALWAYS, 0x80, 0xff);
                 glStencilOp(GL_KEEP, GL_REPLACE, GL_KEEP);
                 S.stencil_op = -1;
+
                 glDrawArrays(GL_TRIANGLES, (GLint) b->first, (GLsizei) b->count);
             } else {
                 st_stencil_func(GL_EQUAL, 0x80 | b->id, 0xbf); // own ID: no shadow
                 st_stencil_op_replace(0);
+
                 glDrawArrays(GL_TRIANGLES, (GLint) b->first, (GLsizei) b->count);
                 glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
                 st_blend(1);
                 st_stencil_func(GL_EQUAL, 0x80, 0x80);
+
                 glDrawArrays(GL_TRIANGLES, (GLint) b->first, (GLsizei) b->count);
             }
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -1580,6 +1771,7 @@ uint32_t gl3d_render(const Gx3dFrame *f, const Gx3dFrame *prev, float t, const F
             mesh_draw(f, b);
             continue;
         }
+
         glDrawArrays(GL_TRIANGLES, (GLint) b->first, (GLsizei) b->count);
     }
     glDisable(GL_CULL_FACE);
@@ -1591,6 +1783,7 @@ uint32_t gl3d_render(const Gx3dFrame *f, const Gx3dFrame *prev, float t, const F
     glDepthMask(GL_TRUE);
     glBindVertexArray(0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    g3tag("batches");
     return s_color;
 }
 

@@ -20,9 +20,13 @@
 
 #ifdef __vita__
 #include <vitaGL.h>
+#elif defined(MKDS_GLES2)
+#include <GLES2/gl2.h>
+#define glBindVertexArray(v) ((void) (v))
 #else
 #include <GLES3/gl3.h>
 #endif
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -40,6 +44,13 @@ static const char *FS_HUD = "float4 main(float2 v_uv : TEXCOORD0, uniform sample
                             "  float d = length((v_uv - circle.xy) / circle.zw);\n"
                             "  return float4(t.rgb, t.a * opacity * saturate((1.0 - d) / edge));\n"
                             "}\n";
+static const char *FS_ICON =
+    "float4 main(float2 v_uv : TEXCOORD0, uniform sampler2D tex : TEXUNIT0, uniform float4 circle,\n"
+    "            uniform float edge) : COLOR {\n"
+    "  float4 t = tex2D(tex, v_uv);\n"
+    "  float d = length((v_uv - circle.xy) / circle.zw);\n"
+    "  return float4(t.rgb, saturate((1.0 - d) / edge));\n"
+    "}\n";
 static const char *FS_COMPOSE =
     "float4 main(float2 v_uv : TEXCOORD0, uniform sampler2D above : TEXUNIT0, uniform sampler2D below : TEXUNIT1,\n"
     "            uniform sampler2D layer3d : TEXUNIT2, uniform float bright_mode, uniform float bright,\n"
@@ -58,6 +69,70 @@ static const char *FS_COMPOSE =
     "  return float4(c, 1.0);\n"
     "}\n";
 #define SET_BRIGHT_MODE(loc, v) glUniform1f((loc), (float) (v))
+#elif defined(MKDS_GLES2)
+#define SET_BRIGHT_MODE(loc, v) glUniform1i((loc), (v))
+static const char *VS = "#version 100\n"
+                        "attribute vec2 pos;\n"
+                        "attribute vec2 uv;\n"
+                        "varying vec2 v_uv;\n"
+                        "void main() { v_uv = uv; gl_Position = vec4(pos, 0.0, 1.0); }\n";
+static const char *FS_PLAIN = "#version 100\n"
+                              "precision mediump float;\n"
+                              "uniform sampler2D tex;\n"
+                              "varying vec2 v_uv;\n"
+                              "void main() { gl_FragColor = vec4(texture2D(tex, v_uv).rgb, 1.0); }\n";
+static const char *FS_HUD = "#version 100\n"
+                            "precision mediump float;\n"
+                            "uniform sampler2D tex;\n"
+                            "uniform float opacity;\n"
+                            "uniform vec4 circle;\n"
+                            "uniform float edge;\n"
+                            "varying vec2 v_uv;\n"
+                            "void main() {\n"
+                            "  vec4 t = texture2D(tex, v_uv);\n"
+                            "  float d = length((v_uv - circle.xy) / circle.zw);\n"
+                            "  gl_FragColor = vec4(t.rgb, t.a * opacity * clamp((1.0 - d) / edge, 0.0, 1.0));\n"
+                            "}\n";
+static const char *FS_ICON = "#version 100\n"
+                            "precision mediump float;\n"
+                            "uniform sampler2D tex;\n"
+                            "uniform vec4 circle;\n"
+                            "uniform float edge;\n"
+                            "varying vec2 v_uv;\n"
+                            "void main() {\n"
+                            "  vec4 t = texture2D(tex, v_uv);\n"
+                            "  float d = length((v_uv - circle.xy) / circle.zw);\n"
+                            "  gl_FragColor = vec4(t.rgb, clamp((1.0 - d) / edge, 0.0, 1.0));\n"
+                            "}\n";
+static const char *FS_COMPOSE =
+    "#version 100\n"
+    "precision mediump float;\n"
+    "uniform sampler2D above;\n"
+    "uniform sampler2D below;\n"
+    "uniform sampler2D layer3d;\n"
+    "uniform int bright_mode;\n"
+    "uniform float bright;\n"
+    "uniform float k2;\n"
+    "uniform float k3;\n"
+    "uniform vec3 backdrop;\n"
+    "varying vec2 v_uv;\n"
+    "void main() {\n"
+    "  vec2 uv2 = vec2((v_uv.x - 0.5) * k2 + 0.5, v_uv.y);\n"
+    "  bool inside = uv2.x >= 0.0 && uv2.x <= 1.0;\n"
+    "  vec4 up = inside ? texture2D(above, uv2) : vec4(0.0);\n"
+    "  vec4 dn = inside ? texture2D(below, uv2) : vec4(backdrop, 1.0);\n"
+    "  float u3 = (v_uv.x - 0.5) * k3 + 0.5;\n"
+    "  vec4 d3 = u3 >= 0.0 && u3 <= 1.0 ? texture2D(layer3d, vec2(u3, 1.0 - v_uv.y)) : vec4(0.0);\n"
+    "  vec3 c;\n"
+    "  if (d3.a <= 0.0) c = dn.rgb;\n"
+    "  else if (dn.a <= 0.0) c = d3.rgb;\n"
+    "  else if (d3.a < 0.99) c = mix(dn.rgb, d3.rgb, d3.a);\n"
+    "  else c = mix(dn.rgb, d3.rgb, dn.a);\n"
+    "  c = mix(c, up.rgb, up.a);\n"
+    "  if (bright_mode == 1) c += (1.0 - c) * bright;\n"
+    "  else if (bright_mode == 2) c -= c * bright;\n"
+    "  gl_FragColor = vec4(c, 1.0);\n"
+    "}\n";
 #else
 #define SET_BRIGHT_MODE(loc, v) glUniform1i((loc), (v))
 static const char *VS = "#version 300 es\n"
@@ -84,6 +159,19 @@ static const char *FS_HUD = "#version 300 es\n"
                             "  vec4 t = texture(tex, v_uv);\n"
                             "  float d = length((v_uv - circle.xy) / circle.zw);\n"
                             "  color = vec4(t.rgb, t.a * opacity * clamp((1.0 - d) / edge, 0.0, 1.0));\n"
+                            "}\n";
+// A round HUD icon: the crop's colour with a circular alpha mask (the source texture's own alpha is ignored).
+static const char *FS_ICON = "#version 300 es\n"
+                            "precision mediump float;\n"
+                            "uniform sampler2D tex;\n"
+                            "uniform vec4 circle;\n"
+                            "uniform float edge;\n"
+                            "in vec2 v_uv;\n"
+                            "out vec4 color;\n"
+                            "void main() {\n"
+                            "  vec4 t = texture(tex, v_uv);\n"
+                            "  float d = length((v_uv - circle.xy) / circle.zw);\n"
+                            "  color = vec4(t.rgb, clamp((1.0 - d) / edge, 0.0, 1.0));\n"
                             "}\n";
 // Engine A with the 3D layer: below / 3D / above, then the master brightness.
 static const char *FS_COMPOSE =
@@ -118,6 +206,11 @@ static const char *FS_COMPOSE =
     "  color = vec4(c, 1.0);\n"
     "}\n";
 #endif
+
+static void gl_tag(const char *where) {
+    GLenum e = glGetError();
+    if (e) port_log("Graphics: GL error 0x%x at %s", (unsigned) e, where);
+}
 
 static GLuint compile(GLenum type, const char *src) {
 #ifdef __vita__
@@ -154,7 +247,7 @@ static GLuint make_texture(void) {
     GLuint t;
     glGenTextures(1, &t);
     glBindTexture(GL_TEXTURE_2D, t);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, 192, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 192, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -173,23 +266,57 @@ static void upload(GLuint tex, const uint32_t *pixels, int width, bool unchanged
     glBindTexture(GL_TEXTURE_2D, tex);
     if (widths[i] != width) {
         widths[i] = width;
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, 192, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, 192, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     } else {
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, 192, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     }
 }
 
-static void draw_quad(int x, int y, int w, int h, int surface_w, int surface_h) {
+static void draw_quad_uv(int x, int y, int w, int h, int surface_w, int surface_h, float u0, float v0, float u1,
+                         float v1) {
     float x0 = (float) x / surface_w * 2 - 1, x1 = (float) (x + w) / surface_w * 2 - 1;
     float y0 = 1 - (float) y / surface_h * 2, y1 = 1 - (float) (y + h) / surface_h * 2;
-    const float v[] = {x0, y0, 0, 0, x1, y0, 1, 0, x0, y1, 0, 1, x1, y1, 1, 1};
+    const float v[] = {x0, y0, u0, v0, x1, y0, u1, v0, x0, y1, u0, v1, x1, y1, u1, v1};
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0); // client-side arrays
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, v);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 2);
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
+
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+static void draw_quad(int x, int y, int w, int h, int surface_w, int surface_h) {
+    draw_quad_uv(x, y, w, h, surface_w, surface_h, 0, 0, 1, 1);
+}
+
+// The cup icons of the current row on the cup select screen, cropped from the bottom DS screen and shown as a row
+// of round HUD icons at the bottom left. The selected cup is drawn larger and the others dimmed.
+#define ICON_SIZE 48
+static bool s_icons_on, s_icons_force_bottom;
+static int s_icons_src_x[4];
+static int s_icons_src_y, s_icons_sel;
+static bool s_icons_refresh, s_icon_valid;
+static GLuint s_icon_tex, s_icon_fbo;
+static GLuint s_bottom_tex, s_bottom_fbo;
+// Racer list crop from the bottom DS screen (post-race TOTAL POINTS page), drawn without its results image.
+static bool s_result_crop;
+static int s_rc_src[4], s_rc_dst[4];
+void present_set_results_crop(bool on, int sx, int sy, int sw, int sh, int dx, int dy, int dw, int dh) {
+    s_result_crop = on;
+    s_rc_src[0] = sx, s_rc_src[1] = sy, s_rc_src[2] = sw, s_rc_src[3] = sh;
+    s_rc_dst[0] = dx, s_rc_dst[1] = dy, s_rc_dst[2] = dw, s_rc_dst[3] = dh;
+}
+
+void present_set_cup_icons(bool on, const int src_x[4], int src_y, int selected, bool refresh) {
+    if (!on) s_icon_valid = false; // do not show the previous screen's strip while the new one slides in
+    s_icons_on = on;
+    s_icons_force_bottom = on;
+    if (src_x) memcpy(s_icons_src_x, src_x, 4 * sizeof(int));
+    s_icons_src_y = src_y;
+    s_icons_sel = selected;
+    s_icons_refresh = refresh;
 }
 
 typedef struct Presented {
@@ -213,6 +340,8 @@ static GLuint s_prog_layers;
 #define HUD_ROWS GPU2D_HUD_ROWS
 static GLuint s_prog_hud, s_tex_hud;
 static GLint s_u_hud_opacity, s_u_hud_circle, s_u_hud_edge;
+static GLuint s_prog_icon;
+static GLint s_u_icon_circle, s_u_icon_edge;
 static bool s_layers_ok;
 static GLint s_ul_width, s_ul_k3, s_ul_bg0_3d, s_ul_prio, s_ul_enabled, s_ul_first03, s_ul_first45, s_ul_second03,
     s_ul_second45, s_ul_effect, s_ul_backdrop, s_ul_bright;
@@ -267,6 +396,9 @@ void present_init(void) {
     s_u_hud_opacity = glGetUniformLocation(s_prog_hud, "opacity");
     s_u_hud_circle = glGetUniformLocation(s_prog_hud, "circle");
     s_u_hud_edge = glGetUniformLocation(s_prog_hud, "edge");
+    s_prog_icon = program(FS_ICON);
+    s_u_icon_circle = glGetUniformLocation(s_prog_icon, "circle");
+    s_u_icon_edge = glGetUniformLocation(s_prog_icon, "edge");
     s_prog_compose = program(FS_COMPOSE);
     glUseProgram(s_prog_compose);
     glUniform1i(glGetUniformLocation(s_prog_compose, "above"), 0);
@@ -277,6 +409,7 @@ void present_init(void) {
     s_u_k2 = glGetUniformLocation(s_prog_compose, "k2");
     s_u_k3 = glGetUniformLocation(s_prog_compose, "k3");
     s_u_backdrop = glGetUniformLocation(s_prog_compose, "backdrop");
+#if !defined(MKDS_GLES2)
     {
         GLuint p = glCreateProgram();
         glAttachShader(p, compile(GL_VERTEX_SHADER, VS));
@@ -315,13 +448,14 @@ void present_init(void) {
             s_ul_bright = glGetUniformLocation(p, "bright");
         }
     }
+#endif
     s_tex_plain[0] = make_texture();
     s_tex_plain[1] = make_texture();
     s_tex_above = make_texture();
     s_tex_below = make_texture();
     s_alt_b = make_texture();
     s_tex_hud = make_texture();
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, HUD_ROWS, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, HUD_ROWS, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     for (int i = 0; i < 2; i++) {
         s_held[i].above = make_texture();
         s_held[i].below = make_texture();
@@ -330,10 +464,7 @@ void present_init(void) {
 }
 
 PresentStats g_present_stats;
-uint64_t (*g_present_clock_us)(void);
 const char *volatile g_present_stage = "idle";
-void (*g_present_test_hook)(const FrameSnapshot *f);
-static inline uint64_t present_clock_us(void) { return g_present_clock_us ? g_present_clock_us() : 0; }
 
 enum { STAGED_ALT, STAGED_SOFTWARE, STAGED_SPLIT, STAGED_LAYERS };
 typedef struct Staged {
@@ -488,12 +619,17 @@ static void plan(const FrameSnapshot *f, int scale, Staged *st) {
     s_cpu.last_number = f->number;
     st->alt = s_cpu.alt;
 
-    if (!st->alt) {
+    {
         static uint32_t s_tick;
         s_tick++;
         int area_a = st->a_on_top ? s_area_top : s_area_bottom, area_b = st->a_on_top ? s_area_bottom : s_area_top;
         st->skip_a = area_a == 0 || (area_a * 4 < area_b && (s_tick & 1));
         st->skip_b = area_b == 0 || (area_b * 4 < area_a && (s_tick & 1));
+        // The cup strip / results crop sample the (otherwise hidden) bottom screen: keep its engine rendering.
+        if (s_icons_force_bottom || s_result_crop) {
+            if (st->a_on_top) st->skip_b = false;
+            else st->skip_a = false;
+        }
     }
 
     if (!st->alt && capture) {
@@ -505,15 +641,12 @@ static void plan(const FrameSnapshot *f, int scale, Staged *st) {
 
 static void plan_gl(const Staged *st) {
     if (!st->layer3d) return;
-    uint64_t t0 = present_clock_us();
     gl3d_capture_layer(LIST3D(st->f), st->f, s_layer3d);
-    g_present_stats.gpu3d_us += present_clock_us() - t0;
 }
 
 static void stage_cpu(Staged *st) {
     const FrameSnapshot *f = st->f;
     uint32_t *s_buf_a = s_master.a, *s_buf_b = s_master.b, *s_buf_below = s_master.below;
-    uint64_t t_start = present_clock_us();
     int margin = (st->top_w - 256) / 2;
     int margin_a = st->a_on_top ? margin : 0, margin_b = st->a_on_top ? 0 : margin;
     static uint32_t s_alt_streak;
@@ -522,7 +655,7 @@ static void stage_cpu(Staged *st) {
         // No capture needed: the other screen is drawn from its own frame.
         st->kind = STAGED_ALT;
         g_present_stage = "2D (dual-screen 3D)";
-        gpu2d_skip_engines(false, s_alt_streak > 3);
+        gpu2d_skip_engines(st->skip_a, st->skip_b || s_alt_streak > 3);
         gpu2d_render_split(f, s_buf_a, s_buf_below, s_buf_b, margin_a, margin_b);
         if (st->capture && LIST3D(f)->polygon_count == 0) {
             static uint32_t s_cap_3d[256 * 192], s_cap_a[GPU2D_MAX_W * 192], s_cap_b[GPU2D_MAX_W * 192];
@@ -533,11 +666,8 @@ static void stage_cpu(Staged *st) {
         }
     } else {
         if (st->capture) {
-            uint64_t t1 = present_clock_us();
             g_present_stage = "2D (capture)";
             gpu2d_render(f, st->layer3d ? s_layer3d : NULL, s_buf_a, s_buf_b, margin);
-            g_present_stats.captures++;
-            g_present_stats.capture_2d_us += present_clock_us() - t1;
         }
         g_present_stage = "2D";
         bool done = false;
@@ -636,9 +766,7 @@ static void stage_cpu(Staged *st) {
         if (st->hud_flags) memcpy(d->hud, s_hud_master, hud_bytes);
     }
     g_present_stage = "idle";
-    if (g_present_test_hook) g_present_test_hook(st->f);
     g_present_stats.staged++;
-    g_present_stats.stage_us += present_clock_us() - t_start;
 }
 
 static void stage_commit(const Staged *st) {
@@ -652,6 +780,7 @@ static void stage_commit(const Staged *st) {
         } else if (!s_direct) {
             glBindTexture(GL_TEXTURE_2D, s_tex_hud);
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, HUD_ROWS, GL_RGBA, GL_UNSIGNED_BYTE, s_sets[st->set].hud);
+            gl_tag("hud upload");
             s_shown.hud_tex = s_tex_hud;
         } else {
             s_shown.hud_flags = 0;
@@ -665,7 +794,8 @@ static void stage_commit(const Staged *st) {
         for (int p = 0; p < 3; p++) {
             for (int w = 0; w < 2; w++) {
                 glBindTexture(GL_TEXTURE_2D, d->tex[p][w]);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ws[w], 192, 0, GL_RGBA, GL_UNSIGNED_BYTE, d->ptr[p][w]);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ws[w], 192, 0, GL_RGBA, GL_UNSIGNED_BYTE, d->ptr[p][w]);
+                gl_tag("2d upload");
             }
         }
 #endif
@@ -752,8 +882,14 @@ static void stage_commit(const Staged *st) {
         s_alt = true;
         Held *h = &s_held[st->a_on_top ? 0 : 1];
         h->width = st->width_a;
-        upload(h->above, s_buf_a, st->width_a, false);
-        upload(h->below, s_buf_below, st->width_a, false);
+        // If that screen is not on the display, neither its 2D textures nor engine B's are needed.
+        bool a_hidden = st->a_on_top ? s_area_top == 0 : s_area_bottom == 0;
+        bool b_hidden = st->a_on_top ? s_area_bottom == 0 : s_area_top == 0;
+        bool same_layers = st->unchanged && !st->alt_enter && h->valid;
+        if (!a_hidden) {
+            upload(h->above, s_buf_a, st->width_a, same_layers);
+            upload(h->below, s_buf_below, st->width_a, same_layers);
+        }
         h->bright = (uint16_t) (f->io[0x6c] | f->io[0x6d] << 8);
         uint16_t bd = (uint16_t) (f->palette[0] | f->palette[1] << 8);
         h->backdrop[0] = (bd & 31) / 31.0f;
@@ -765,7 +901,7 @@ static void stage_commit(const Staged *st) {
         h->number = f->number;
         h->valid = true;
         s_shown.software = false;
-        upload(s_tex_plain[1], s_buf_b, st->width_b, false);
+        if (!b_hidden) upload(s_tex_plain[1], s_buf_b, st->width_b, same_layers);
         s_have_prev = false;
     } else {
         if (s_alt) s_held[0].valid = s_held[1].valid = false;
@@ -885,7 +1021,7 @@ bool present_async_start(const FrameSnapshot *(*take)(void), void (*release)(con
         for (int p = 0; p < 3; p++) {
             for (int w = 0; w < 2; w++) {
                 GLuint t = make_texture();
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, widths[w], 192, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, widths[w], 192, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
                 s_dsets[k].tex[p][w] = t;
                 s_dsets[k].ptr[p][w] = vglGetTexDataPointer(GL_TEXTURE_2D);
                 if (!s_dsets[k].ptr[p][w]) {
@@ -896,7 +1032,7 @@ bool present_async_start(const FrameSnapshot *(*take)(void), void (*release)(con
             }
         }
         s_dsets[k].hud_tex = make_texture();
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, HUD_ROWS, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, HUD_ROWS, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
         s_dsets[k].hud_ptr = vglGetTexDataPointer(GL_TEXTURE_2D);
         if (s_dsets[k].hud_ptr) memset(s_dsets[k].hud_ptr, 0, 256 * HUD_ROWS * 4);
     }
@@ -1177,6 +1313,7 @@ static void hud_quad(const int r[4], const int src[4], float opacity, const floa
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 2);
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
+
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
@@ -1189,7 +1326,11 @@ static void draw_round_map(const int r[4], int w, int h) {
     const float cx = 128.0f, cy = 104.0f, radius = 78.0f;
     const float circle[4] = {cx / 256.0f, (GPU2D_HUD_ROW_MAP + cy) / HUD_ROWS, radius / 256.0f, radius / HUD_ROWS};
     hud_quad(r, s_hud_src_whole, 0.85f, circle, 10.0f / radius, w, h);
-    draw_hud_piece(r, s_hud_src_map_obj, 1.0f, w, h);
+    // The racers/items are a separate texture row: apply the same circular mask with its row offset, or
+    // sprites outside the visible map circle stay on screen.
+    const float circle_obj[4] = {cx / 256.0f, (GPU2D_HUD_ROW_MAP_OBJ + cy) / HUD_ROWS, radius / 256.0f,
+                                 radius / HUD_ROWS};
+    hud_quad(r, s_hud_src_map_obj, 1.0f, circle_obj, 10.0f / radius, w, h);
 }
 
 static void draw_hud(int w, int h) {
@@ -1212,13 +1353,133 @@ static void draw_hud(int w, int h) {
         else if (flags & GPU2D_HUD_MAP) draw_hud_piece(l->map, hud_src(flags, HUD_MAP), 0.85f, w, h);
         else draw_hud_piece(l->side, hud_src(flags, HUD_SIDE), 0.85f, w, h);
     }
-    if (flags & GPU2D_HUD_PAUSE) draw_hud_piece(l->pause, s_hud_src_pause, 1.0f, w, h);
+    if (flags & GPU2D_HUD_PAUSE) {
+        // Pause: draw the top half (Continue) and bottom half (Quit) as separate quads so they can be
+        // scaled 2x and spread apart on the 4:3 screen.
+        int half = l->pause[3] / 2, gap = 16;
+        int top[4] = {l->pause[0], l->pause[1] - gap, l->pause[2], half};
+        int bot[4] = {l->pause[0], l->pause[1] + l->pause[3] - half + gap, l->pause[2], half};
+        const int st[4] = {0, GPU2D_HUD_ROW_PAUSE, 256, 96};
+        const int sb[4] = {0, GPU2D_HUD_ROW_PAUSE + 96, 256, 96};
+        draw_hud_piece(top, st, 1.0f, w, h);
+        draw_hud_piece(bot, sb, 1.0f, w, h);
+    }
+    glDisable(GL_BLEND);
+}
+
+// The texture holding the bottom screen: engine B normally, engine A's above layer when the game has swapped the
+// engines so that engine A is on the bottom. Both are 256 pixels wide.
+static GLuint bottom_screen_texture(void) {
+    if (!s_shown.software && !s_shown.a_on_top) return s_tex_above;
+    return s_tex_plain[1];
+}
+
+// Crop the four cup icons of the current row from the bottom screen into a small texture. Kept as its own texture so
+// the strip can hold the last complete icons while the game's OK/BACK confirm panel covers their lower/upper halves.
+static void update_cup_icons(void) {
+    if (!s_icon_tex) {
+        glGenTextures(1, &s_icon_tex);
+        glBindTexture(GL_TEXTURE_2D, s_icon_tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 4 * ICON_SIZE, ICON_SIZE, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glGenFramebuffers(1, &s_icon_fbo);
+        glGenTextures(1, &s_bottom_tex);
+        glBindTexture(GL_TEXTURE_2D, s_bottom_tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 192, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glGenFramebuffers(1, &s_bottom_fbo);
+    }
+    GLint prev = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev);
+
+    // The bottom screen can come from any of the presenter's paths (software engine B, engine A layers, dual-screen
+    // 3D), so draw it with the presenter itself into a copy texture instead of guessing which texture holds it.
+    glBindFramebuffer(GL_FRAMEBUFFER, s_bottom_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_bottom_tex, 0);
+    glViewport(0, 0, 256, 192);
+    int bottom_only[8] = {0, 0, 0, 0, 0, 0, 256, 192};
+    GLuint save_target = s_target;
+    s_target = s_bottom_fbo;
+    draw_screens(bottom_only, 256, 192, 1.0f);
+    s_target = save_target;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, s_icon_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_icon_tex, 0);
+    glViewport(0, 0, 4 * ICON_SIZE, ICON_SIZE);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glUseProgram(s_prog_icon);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, s_bottom_tex);
+    glUniform1i(glGetUniformLocation(s_prog_icon, "tex"), 0);
+    for (int k = 0; k < 4; k++) {
+        float u0 = (float) s_icons_src_x[k] / 256.0f, u1 = (float) (s_icons_src_x[k] + ICON_SIZE) / 256.0f;
+        // The copy is a framebuffer texture: v = 0 is its bottom row. Swap v while writing the cache so the cache is
+        // top-first like the other textures, and the final icon draws use ordinary coordinates.
+        float vt = 1.0f - (float) (s_icons_src_y + ICON_SIZE) / 192.0f;
+        float vb = 1.0f - (float) s_icons_src_y / 192.0f;
+        float vc = (vt + vb) * 0.5f, vr = (vb - vt) * 0.47f;
+        glUniform4f(s_u_icon_circle, (u0 + u1) * 0.5f, vc, (u1 - u0) * 0.47f, vr);
+        glUniform1f(s_u_icon_edge, 0.04f);
+        draw_quad_uv(k * ICON_SIZE, 0, ICON_SIZE, ICON_SIZE, 4 * ICON_SIZE, ICON_SIZE, u0, vt, u1, vb);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint) prev);
+    s_icon_valid = true;
+
+}
+
+static void draw_cup_icons(int w, int h) {
+    if (!s_icons_on || !s_icon_valid || !s_icon_tex) return;
+    glBindFramebuffer(GL_FRAMEBUFFER, s_target);
+    glViewport(0, 0, w, h);
+    glDisable(GL_DEPTH_TEST);
+    glUseProgram(s_prog_hud);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, s_icon_tex);
+    glUniform1i(glGetUniformLocation(s_prog_hud, "tex"), 0);
+    glUniform4f(s_u_hud_circle, 0.5f, 0.5f, 1000.0f, 1000.0f);
+    glUniform1f(s_u_hud_edge, 1.0f);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    const int base = 64, big = 84, pitch = 88, x0 = 8;
+    int cy = h - 10 - big / 2;
+    for (int k = 0; k < 4; k++) {
+        bool sel = k == s_icons_sel;
+        int sz = sel ? big : base;
+        int x = x0 + k * pitch + (pitch - sz) / 2, y = cy - sz / 2;
+        glUniform1f(s_u_hud_opacity, sel ? 1.0f : 0.55f);
+        draw_quad_uv(x, y, sz, sz, w, h, k * 0.25f, 0.0f, (k + 1) * 0.25f, 1.0f);
+    }
     glDisable(GL_BLEND);
 }
 
 void present_draw(const int layout[8], int w, int h, float t) {
+    if (s_icons_on && s_icons_refresh) update_cup_icons();
     draw_screens(layout, w, h, t);
     draw_hud(w, h);
+    draw_cup_icons(w, h);
+    if (s_result_crop) {
+        glBindFramebuffer(GL_FRAMEBUFFER, s_target);
+        glViewport(0, 0, w, h);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_BLEND);
+        glUseProgram(s_prog_plain);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, bottom_screen_texture());
+        glUniform1i(glGetUniformLocation(s_prog_plain, "tex"), 0);
+        draw_quad_uv(s_rc_dst[0], s_rc_dst[1], s_rc_dst[2], s_rc_dst[3], w, h,
+                     (float) s_rc_src[0] / 256.0f, (float) s_rc_src[1] / 192.0f,
+                     (float) (s_rc_src[0] + s_rc_src[2]) / 256.0f,
+                     (float) (s_rc_src[1] + s_rc_src[3]) / 192.0f);
+    }
 }
 
 void present_refresh_3d(void) { s_last3d.valid = false; }
@@ -1264,6 +1525,7 @@ static void draw_screens(const int layout[8], int w, int h, float t) {
     // (Each polygon keeps the proportions of its own projection: gl3d narrows those projected for 4:3.)
     float wide = (float) (s_shown.a_on_top ? s_shown.width_top : 256) / 256.0f;
     if (!s_shown.software && s_shown.snap) tex3d = layer3d_texture(wide, t);
+    gl_tag("3d layer");
     glBindFramebuffer(GL_FRAMEBUFFER, s_target);
     glViewport(0, 0, w, h);
     int rects[2][4];

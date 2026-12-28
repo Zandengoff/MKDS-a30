@@ -105,7 +105,11 @@ void UpdateRaceScene(SceneNumbers *sceneNumbers, u32 sceneFrames) {
                         break;
                     case RACE_KIND_AWARD:
                         if (ShouldEndAwardRace(sceneFrames) != 0) {
+#ifdef MKDS_AWARD_TEST
+                            sceneNumbers->mNextScene = SCENE_RACE; // test build: loop the award cutscene
+#else
                             sceneNumbers->mNextScene = SCENE_RESULT;
+#endif
                         }
                         break;
                     case RACE_KIND_STAFF_ROLL:

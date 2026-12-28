@@ -6,6 +6,7 @@
 #include "hostapi.h"
 #include <stdatomic.h>
 #include <string.h>
+#include <stdlib.h>
 
 void port_tp_vblank(void);
 int GetCurrentSceneNumber(void);
@@ -41,6 +42,10 @@ uint8_t *hapi_vram_banks_changed(uint64_t *changed);
 #else
 static uint8_t s_shadow[VRAM_TOTAL_SIZE];
 static uint8_t *hapi_vram_banks_changed(uint64_t *changed) {
+    // The CPU's VRAM view (0x06000000..) is ordinary memory here, not the banks themselves (as it is on Android):
+    // bring the game's latest writes into the bank block before the snapshot, or every texture, tile and map the
+    // game wrote through the view is missing from the frame.
+    port_vram_sync();
     uint8_t *banks = hapi_vram_banks();
     uint64_t c = 0;
     for (uint32_t i = 0; i < FRAME_VRAM_PAGES; i++) {
@@ -85,7 +90,7 @@ static void capture_vram(FrameSnapshot *f, int index) {
         }
         for (int b = 0; b < BUFFERS; b++) s_pending[b] |= changed;
     }
-    uint64_t hidden = unused_bank_pages();
+    uint64_t hidden = getenv("MKDS_NOHIDE") ? 0 : unused_bank_pages();
     uint64_t copy = s_pending[index] & ~hidden;
     s_pending[index] &= hidden;
     for (uint32_t i = 0; i < FRAME_VRAM_PAGES; i++) {

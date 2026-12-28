@@ -1,0 +1,80 @@
+# Dev-host build (32-bit Linux + Mesa GLES) for the MKDS port.
+# Run from the repository root:
+#   make -f Makefile.host -j$(nproc)
+#   make -f Makefile.host -j$(nproc) HOST_GL=0      # software 3D only
+# Intended to run inside the jgr-host-i386 image (i386 libc, SDL2, Mesa).
+
+CC      ?= gcc
+BUILD   ?= build-host
+TARGET  ?= mkds-host
+HOST_GL ?= 1
+GLES2   ?= 0
+EXTRA_DEFS ?=
+
+COMMON := -m32 -O2 -g -std=gnu11 -fno-strict-aliasing -fwrapv -fcommon \
+          -ffunction-sections -fdata-sections -w
+
+GAME_CFLAGS := $(COMMON) -fshort-wchar -Dconst= -fno-zero-initialized-in-bss \
+               -Dversion_EUR -Iinclude -Imsl_include -Iplatform/include \
+               -include include/port_prefix.h $(EXTRA_DEFS)
+LIB_CFLAGS  := $(COMMON) -fshort-wchar -Dconst= -fno-zero-initialized-in-bss \
+               -Dversion_EUR -Iinclude -Imsl_include -Iplatform/include \
+               -fsigned-char -include include/port_prefix.h
+PLAT_CFLAGS := $(COMMON) -Dversion_EUR -DPORT_PLATFORM_LAYER \
+               -Iinclude -Iplatform -Iplatform/include
+HOST_CFLAGS := $(PLAT_CFLAGS) -Iplatform/gl -Itools/host
+
+GAME_SRC := $(shell find game -name '*.c' | sort)
+GAME_LIB := $(filter game/libs/%,$(GAME_SRC))
+GAME_MAIN := $(filter-out $(GAME_LIB),$(GAME_SRC))
+
+PLAT_SRC := $(filter-out platform/vita/%,$(wildcard platform/*.c)) \
+            platform/hostside/direct.c \
+            platform/hostside/memory.c \
+            platform/hostside/hostapi_posix.c
+HOST_SRC := tools/host/main.c tools/host/render.c
+
+ifeq ($(HOST_GL),1)
+PLAT_SRC += $(wildcard platform/gl/*.c)
+HOST_DEFS := -DHOST_GL
+GL_LIBS := -lEGL -lGLESv2
+ifeq ($(GLES2),1)
+HOST_DEFS += -DMKDS_GLES2
+endif
+else
+HOST_DEFS :=
+GL_LIBS :=
+endif
+
+OBJS := $(patsubst %.c,$(BUILD)/%.o,$(GAME_MAIN) $(GAME_LIB) $(PLAT_SRC) $(HOST_SRC))
+
+LDFLAGS := -m32 -static-libgcc -no-pie -rdynamic -Wl,--gc-sections -Wl,--wrap=powf
+LDLIBS  := -lpthread -lm -ldl $(GL_LIBS)
+
+.DEFAULT_GOAL := all
+all: $(TARGET)
+
+$(TARGET): $(OBJS)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
+
+$(BUILD)/game/libs/%.o: game/libs/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(LIB_CFLAGS) -MMD -MP -c $< -o $@
+
+$(BUILD)/game/%.o: game/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(GAME_CFLAGS) -MMD -MP -c $< -o $@
+
+$(BUILD)/platform/%.o: platform/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(PLAT_CFLAGS) $(HOST_DEFS) -MMD -MP -c $< -o $@
+
+$(BUILD)/tools/host/%.o: tools/host/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) $(HOST_DEFS) -MMD -MP -c $< -o $@
+
+clean:
+	rm -rf $(BUILD) $(TARGET)
+
+-include $(OBJS:.o=.d)
+.PHONY: all clean

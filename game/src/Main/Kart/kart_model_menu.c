@@ -390,7 +390,10 @@ void RefreshCameraProjection(Camera *camera) {
     top = camera->mFrustumTop;
     bottom = camera->mFrustumBottom;
 #ifdef PLATFORM_PORT
-    switch (port_one_screen() ? CAMERA_FRUSTUM_SHIFT_NONE : camera->mFrustumShift) {
+    // The award cutscene's first chain camera carries the upper frustum that frames the racers; keep it on the
+    // single full-screen view instead of centering the projection.
+    switch (port_one_screen() && gRaceSetup->mRaceKind != RACE_KIND_AWARD ? CAMERA_FRUSTUM_SHIFT_NONE
+                                                                         : camera->mFrustumShift) {
 #else
     switch (camera->mFrustumShift) {
 #endif
