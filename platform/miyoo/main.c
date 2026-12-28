@@ -66,7 +66,7 @@ static void on_term(int sig) {
 }
 
 static int s_layout[8];
-static bool s_single, s_swapped, s_redraw = true;
+static bool s_swapped, s_redraw = true;
 static bool s_hud_active, s_hud_shown, s_shown_race, s_shown_dual;
 // Menu presentation: 0 = top screen only, 1 = bottom screen full (selection menu), 2 = both (classic).
 static int s_menu_stage;
@@ -177,7 +177,7 @@ static uint64_t now_us(void) {
 
 // The game asks whether it is being shown in the one-screen (HUD) presentation: the race camera
 // and some HUD layout code follow this.
-int port_one_screen(void) { return !s_single && !s_swapped; }
+int port_one_screen(void) { return !s_swapped; }
 
 // v1 has no unlock-all toggle.
 int port_unlock_all(void) { return 0; }
@@ -193,15 +193,7 @@ static void apply_screens_layout(void) {
     present_set_results_crop(false, 0, 0, 0, 0, 0, 0, 0, 0);
     s_shown_race = present_is_race();
     s_shown_dual = present_is_dual_3d();
-    s_hud_active = !s_single && !s_swapped && s_shown_race;
-    if (s_single) {
-        if (s_shown_race != s_swapped) {
-            top[2] = w, top[3] = h;
-        } else {
-            bottom[0] = (w - w43) / 2, bottom[2] = w43, bottom[3] = h;
-        }
-        return;
-    }
+    s_hud_active = !s_swapped && s_shown_race;
     if (s_goal) { // post-race TOTAL POINTS page: only the racer list, without the results image
         top[0] = 0, top[1] = 0, top[2] = w, top[3] = h;
         present_set_results_crop(true, 0, 20, 252, 172, 0, 0, 252, 172);
@@ -523,13 +515,8 @@ int main(int argc, char **argv) {
             if (s_track_select && gSelectCupGrid && gSelectCupGrid->state == 6 && !b) in.buttons |= PAD_A;
             guest_input_set(&in);
             int ev = miyoo_input_layout_event();
-            if (ev) {
-                if (ev == 1) {
-                    s_swapped = !s_swapped;
-                } else {
-                    s_single = !s_single;
-                    s_swapped = false;
-                }
+            if (ev == 1) {
+                s_swapped = !s_swapped;
                 apply_screens();
             }
         }

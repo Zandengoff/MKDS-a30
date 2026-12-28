@@ -88,13 +88,10 @@ current log in `log.txt` and previous runs in `log.1.txt` / `log.2.txt`.
 | X (top) | X |
 | Y (left) | Y |
 | L1 (outer left shoulder) | L |
-| L2 (inner left trigger) | nothing |
 | R1 (outer right shoulder) | R (hop / drift) |
-| R2 (inner right trigger) | swap the two screens |
 | Start | Start |
 | Select | Select |
 | Select + R1 | swap the two screens |
-| Select + L1 | one screen |
 | Select + Start (hold ~1 s) | quit to the menu (saves first) |
 
 There is no touchscreen: the DS menus are all reachable with the D-pad and A/B.

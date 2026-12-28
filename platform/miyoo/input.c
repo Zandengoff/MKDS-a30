@@ -36,7 +36,7 @@ void miyoo_input_init(void) {
 
 bool miyoo_quit_requested(void) { return s_quit; }
 
-// 0 none, 1 swap screens, 2 single screen (consumed once).
+// 0 none, 1 swap screens (consumed once).
 int miyoo_input_layout_event(void) {
     int e = s_layout_event;
     s_layout_event = 0;
@@ -51,7 +51,6 @@ void miyoo_input_poll(PortInput *in) {
     }
     memset(in, 0, sizeof(*in));
     uint32_t b = 0;
-    bool s_r2_down = false;
 
     // Keyboard fallback only when no pad is present. On the A30 the keypad mirrors every button as a keyboard
     // scancode (R1 = Backspace), so reading it alongside the joystick made R1 also press Select: Select+R then
@@ -107,27 +106,18 @@ void miyoo_input_poll(PortInput *in) {
             if (y < -12000) b |= PAD_UP;
             if (y > 12000) b |= PAD_DOWN;
         }
-        if (SDL_JoystickNumAxes(s_stick) > 5) {
-            // L2 is axis 2 and is deliberately unused; R2 is axis 5 and swaps the screens.
-            if (SDL_JoystickGetAxis(s_stick, 5) > 8000) s_r2_down = true; // R2: swap screens (edge below)
-        }
     }
-
-    static bool s_r2_prev;
-    if (s_r2_down && !s_r2_prev) s_layout_event = 1;
-    s_r2_prev = s_r2_down;
 
     uint32_t raw = b;
     bool sel = (raw & PAD_SELECT) != 0;
     bool start = (raw & PAD_START) != 0;
 
-    // Select + R swaps the screens, Select + L toggles one screen. Keep this edge-triggered: the
+    // Select + R swaps the screens. Keep this edge-triggered: the
     // buttons are withheld from the guest while Select is held (also blocks the DS Start+Select+L+R
     // soft reset), so comparing against the raw state avoids repeating the event every poll.
     uint32_t pressed = raw & ~s_prev;
     s_prev = raw;
     if (sel && (pressed & PAD_R)) s_layout_event = 1;
-    if (sel && (pressed & PAD_L)) s_layout_event = 2;
     if (sel) b &= ~(PAD_L | PAD_R);
 
     // Quit: hold SELECT+START for a second. Both are withheld from the guest while held so a slow
