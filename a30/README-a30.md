@@ -15,19 +15,19 @@ and the previous run in `log.1.txt`.
 
 ## Controls
 
-| A30 | DS |
-|---|---|
-| D-pad | D-pad |
-| A (right) | A |
-| B (bottom) | B |
-| X (top) | X |
-| Y (left) | Y |
-| L1 (outer left shoulder) | L |
-| R1 (outer right shoulder) | R (hop / drift) |
-| Start | Start |
-| Select | Select |
-| Select + R1 | swap the two screens |
-| Select + Start (hold ~1 s) | quit to the menu (saves first) |
+| A30 | DS | Action |
+|---|---|---|
+| D-pad | D-pad | Steer / navigate menus |
+| A (right) | A | Accelerate / confirm |
+| B (bottom) | B | Brake / reverse / back |
+| X (top) | X | Use item |
+| Y (left) | Y | Switch map display |
+| L1 (outer left shoulder) | L | Use item / hold to dangle item behind kart |
+| R1 (outer right shoulder) | R | Hop / drift |
+| Start | Start | Pause |
+| Select | Select | Select / inflate balloon (Balloon Battle) |
+| Select + R1 | — | Swap the two screens |
+| Select + Start (hold ~1 s) | — | Quit to the menu (saves first) |
 
 There is no touchscreen: the DS menus are all reachable with the D-pad and A/B.
 The left stick (when the pad exposes one) also moves the D-pad. R1 is the DS R
