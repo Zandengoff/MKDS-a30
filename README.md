@@ -69,6 +69,8 @@ current log in `log.txt` and previous runs in `log.1.txt` / `log.2.txt`.
 | --- | --- |
 | Game | Mario Kart DS (Europe) |
 | Game code | `AMCP` |
+| CRC32 | `94E8127E` |
+| SHA-1 | `CE97D9B43F0D3CA0D48B781983E8A16F6393378F` |
 | Filename | `rom.nds` |
 | Format | Nintendo DS ROM (`.nds`) |
 
