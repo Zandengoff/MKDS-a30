@@ -41,8 +41,7 @@ build instructions are preserved in [`README-vita.md`](README-vita.md).
 
 - A Miyoo A30 running spruceOS (or a compatible A30 custom firmware).
 - Your own dump of **Mario Kart DS (Europe)**, game code `AMCP`, named `rom.nds`.
-- The release archive (`mkds-a30.tar` or the extracted distribution) from this
-  repository's Releases page.
+- The release archive (`mkds-a30.zip`) from this repository's Releases page.
 
 ### Steps
 
@@ -122,7 +121,7 @@ repository.
 
 ```sh
 sh a30/build.sh          # builds mkds-a30 via Makefile.a30 inside the image
-sh a30/package.sh        # strips it and creates a30/dist/mkds-a30.tar
+sh a30/package.sh        # strips it and creates a30/dist/mkds-a30.zip
 ```
 
 Useful overrides: `A30_IMAGE` for the Docker image name. When calling

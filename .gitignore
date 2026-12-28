@@ -19,6 +19,7 @@ mkds-a30-*
 *.d
 *.vpk
 *.tar
+*.zip
 *.sha256
 a30/dist/
 

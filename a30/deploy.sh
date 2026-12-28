@@ -11,8 +11,8 @@ DEVICE=${A30_DEVICE:-}
 SSHX=${A30_SSHX:-}
 REMOTE_ROOT=/mnt/SDCARD/Roms/A30PORTS
 NAME="Mario Kart DS"
-TAR="$HERE/dist/mkds-a30.tar"
-REMOTE_TAR="$REMOTE_ROOT/mkds-a30.tar"
+ZIP="$HERE/dist/mkds-a30.zip"
+REMOTE_ZIP="$REMOTE_ROOT/mkds-a30.zip"
 
 if [ -z "$SSHX" ] && [ -z "$DEVICE" ]; then
     echo "[deploy] set A30_DEVICE=user@host (and A30_PASSWORD if using the askpass helper)" >&2
@@ -33,23 +33,23 @@ run_remote "echo A30_OK; hostname; df -h /mnt/SDCARD 2>/dev/null | tail -1" || {
     exit 2
 }
 
-[ -f "$TAR" ] || "$HERE/package.sh"
+[ -f "$ZIP" ] || "$HERE/package.sh"
 
-echo "[deploy] uploading $(du -h "$TAR" | cut -f1)"
+echo "[deploy] uploading $(du -h "$ZIP" | cut -f1)"
 if [ -n "$SSHX" ]; then
-    run_remote "cat > '$REMOTE_TAR'" < "$TAR"
+    run_remote "cat > '$REMOTE_ZIP'" < "$ZIP"
 elif [ -n "${A30_PASSWORD:-}" ]; then
     DISPLAY=:0 SSH_ASKPASS="$HERE/tools/askpass.sh" SSH_ASKPASS_REQUIRE=force \
         setsid ssh -T -o StrictHostKeyChecking=no -o ConnectTimeout=15 \
-        "$DEVICE" "cat > '$REMOTE_TAR'" < "$TAR"
+        "$DEVICE" "cat > '$REMOTE_ZIP'" < "$ZIP"
 else
     ssh -T -o StrictHostKeyChecking=no -o ConnectTimeout=15 \
-        "$DEVICE" "cat > '$REMOTE_TAR'" < "$TAR"
+        "$DEVICE" "cat > '$REMOTE_ZIP'" < "$ZIP"
 fi
-run_remote "wc -c '$REMOTE_TAR'"
+run_remote "wc -c '$REMOTE_ZIP'"
 
 echo "[deploy] extracting on device"
-run_remote "mkdir -p '$REMOTE_ROOT' && tar -xf '$REMOTE_TAR' -C '$REMOTE_ROOT' && rm -f '$REMOTE_TAR' && chmod +x '$REMOTE_ROOT/$NAME.sh' '$REMOTE_ROOT/$NAME/mkds'; true" || true
+run_remote "mkdir -p '$REMOTE_ROOT' && unzip -oq '$REMOTE_ZIP' -d '$REMOTE_ROOT' && rm -f '$REMOTE_ZIP' && chmod +x '$REMOTE_ROOT/$NAME.sh' '$REMOTE_ROOT/$NAME/mkds'; true" || true
 run_remote "test -f '$REMOTE_ROOT/$NAME/mkds' && echo INSTALL_OK" | grep -q INSTALL_OK || {
     echo "[deploy] installed files are incomplete" >&2
     exit 1

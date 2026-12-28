@@ -11,4 +11,5 @@ CMakeLists.txt text
 *.ico binary
 *.a binary
 *.tar binary
+*.zip binary
 *.nds binary

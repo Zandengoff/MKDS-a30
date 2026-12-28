@@ -13,6 +13,6 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$ROOT:/src" -w /src a30-toolchain
 cp "$HERE/launcher/Mario Kart DS.sh" "$OUT/stage/"
 cp "$HERE/launcher/menu.png" "$OUT/stage/$NAME/menu.png"
 cp "$HERE/README-a30.md" "$OUT/stage/$NAME/README.md" 2>/dev/null || true
-tar -C "$OUT/stage" -cf "$OUT/mkds-a30.tar" "Mario Kart DS.sh" "$NAME"
-(cd "$OUT" && sha256sum mkds-a30.tar > mkds-a30.tar.sha256)
-ls -lh "$OUT/mkds-a30.tar"
+(cd "$OUT/stage" && zip -9 -r -q "$OUT/mkds-a30.zip" "Mario Kart DS.sh" "$NAME")
+(cd "$OUT" && sha256sum mkds-a30.zip > mkds-a30.zip.sha256)
+ls -lh "$OUT/mkds-a30.zip"
