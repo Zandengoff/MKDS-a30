@@ -114,32 +114,8 @@ item box, time/lap, position and round map overlaid.
 
 ## Build from source
 
-### Miyoo A30 build
-
-The A30 build uses an ARMv7 hard-float cross toolchain with SDL2 headers and an
-A30 sysroot. The shared Docker image `a30-toolchain:latest` is used by the
-scripts; it contains third-party/device files and is not included in this
-repository.
-
-```sh
-sh a30/build.sh          # builds mkds-a30 via Makefile.a30 inside the image
-sh a30/package.sh        # strips it and creates a30/dist/mkds-a30.zip
-```
-
-Useful overrides: `A30_IMAGE` for the Docker image name. When calling
-`Makefile.a30` directly, `A30_SDL_INC` and `A30_SYSROOT` point at the SDL2
-headers and target sysroot, and `BUILD`, `TARGET`, `MIYOO`, `HOST_GL` select the
-build directory and variant.
-
-### Host build (development)
-
-```sh
-sh a30/build_host.sh     # builds mkds-host and mkds-host-es2 via Makefile.host
-```
-
-The host build needs the `jgr-host-i386:build` image (`A30_HOST_IMAGE` overrides
-it; 32-bit Linux, SDL2, Mesa/GLES) and is intended for fast renderer iteration
-using `tools/host`.
+See [`docs/BUILDING.md`](docs/BUILDING.md) for the A30 toolchain, build and
+packaging instructions, plus the host development build.
 
 ## Known limitations
 
