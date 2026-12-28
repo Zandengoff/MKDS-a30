@@ -1,7 +1,8 @@
 # Mario Kart DS — Miyoo A30 (native port)
 
 This is a native ARMv7 port of Mario Kart DS (Europe, `AMCP`). It is not an emulator:
-the game's code from your own cartridge dump is compiled for the A30.
+the game's code from your own cartridge dump is compiled for the A30. The port has
+only been tested with spruceOS; other A30 firmware setups are untested.
 
 ## Install
 

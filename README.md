@@ -33,13 +33,16 @@ build instructions are preserved in [`README-vita.md`](README-vita.md).
   panel, with a 2× scale 3D target and CPU-rendered 2D layers.
 - **No ROM, game assets, or copyrighted files are included.** You must supply
   your own supported dump.
+- **Only tested with spruceOS.** Other A30 firmware/custom firmware setups are
+  untested.
 - First release: vanilla single-player; no mods, online play, or local wireless.
 
 ## Install
 
 ### What you need
 
-- A Miyoo A30 running spruceOS (or a compatible A30 custom firmware).
+- A Miyoo A30 running spruceOS (the only firmware this port has been tested
+  with).
 - Your own dump of **Mario Kart DS (Europe)**, game code `AMCP`, named `rom.nds`.
 - The release archive (`mkds-a30.zip`) from this repository's Releases page.
 
