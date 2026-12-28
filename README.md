@@ -35,7 +35,8 @@ build instructions are preserved in [`README-vita.md`](README-vita.md).
   your own supported dump.
 - **Only tested with spruceOS.** Other A30 firmware/custom firmware setups are
   untested.
-- First release: vanilla single-player; no mods, online play, or local wireless.
+- First release: vanilla single-player; no mods, online play, local wireless, or
+  network support.
 
 ## Install
 
@@ -108,6 +109,8 @@ item box, time/lap, position and round map overlaid.
 - Audio runs at 48 kHz with 4096-sample buffers. The `A30_AUDIO_RATE` and
   `A30_AUDIO_FRAMES` environment variables override this; `A30_AUDIO_RATE=32768`
   mixes at the DS's native rate.
+- The current build has **no network support**.
+- Frame pacing targets **60 fps** in gameplay and menus.
 - An occasional ALSA underrun may appear in `log.txt`; it does not affect
   gameplay.
 - More details: [`a30/README-a30.md`](a30/README-a30.md).

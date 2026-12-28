@@ -53,6 +53,8 @@ the launcher) to flip that pair back. The defaults expect the stock pad's Xbox-p
 - Audio runs at 48 kHz with 4096-sample buffers (~85 ms per callback). The
   `A30_AUDIO_RATE` and `A30_AUDIO_FRAMES` environment variables override this;
   `A30_AUDIO_RATE=32768` mixes at the DS's native rate (SDL then resamples for the device).
+- Frame pacing targets 60 fps in gameplay and menus.
+- The current build has no network support.
 - First release: vanilla single-player, no mods, no online, no local wireless.
 - An occasional ALSA underrun (about one per minute) may appear in `log.txt`; it does not
   affect gameplay.
